@@ -343,7 +343,7 @@ function buildPrompt(st) {
 - 問題同士で答えや内容を重複させない。
 - 出力する前に、すべての問題について「問題文・正解・ほかの選択肢」をもう一度見直し、正解が本当に正しく、ほかの選択肢がすべて明確に誤りであることを確かめる。
 
-JSONの配列だけを返してください。形式の例:
+JSONの配列だけを、改行や字下げを入れずに1行で返してください。形式の例:
 [{"q":"日本で一番高い山は？","choices":["富士山","北岳","奥穂高岳","槍ヶ岳"],"correct":0,"answer":"富士山","reading":"ふじさん","aliases":["富士"],"explain":"標高3776m。山梨県と静岡県にまたがる。"}]`;
 }
 function validateQs(raw, st) {
@@ -526,6 +526,15 @@ function parseJsonLoose(text) {
   if (fence) { try { return JSON.parse(fence[1]); } catch {} }
   const a = t.indexOf('['), b = t.lastIndexOf(']');
   if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
+  // a reply cut off partway: keep every complete object before the cut
+  if (a >= 0) {
+    let end = t.length;
+    for (let k = 0; k < 60; k++) {
+      end = t.lastIndexOf('}', end - 1);
+      if (end <= a) break;
+      try { const v = JSON.parse(t.slice(a, end + 1) + ']'); if (Array.isArray(v) && v.length) return v; } catch {}
+    }
+  }
   throw { code: 'invalid_json' };
 }
 const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
