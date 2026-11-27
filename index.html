@@ -320,15 +320,18 @@ function buildAssist(target, otherPool) {
 }
 
 // ---------- AI question generation ----------
+const genCount = n => n + Math.max(3, Math.ceil(n / 2));
 function buildPrompt(st) {
   const [dl, dd] = DIFFS[st.d] || DIFFS[1];
-  return `あなたはプロのクイズ作家です。次の条件で日本語のクイズを${st.n + 2}問作ってください。
+  return `あなたはプロのクイズ作家です。次の条件で日本語のクイズを${genCount(st.n)}問作ってください。
 
 ジャンル: ${st.genre}${(st.gs || []).length + (st.ex ? 1 : 0) > 1 ? '（これらのジャンルからバランスよく混ぜて出題する）' : ''}
 難易度: ${dl}（${dd}）
 
 ルール:
 - 事実として確実に正しい内容だけを出題する。諸説ある・時期で変わる・曖昧な問題は避ける。
+- 自信が持てない知識は使わない。迷ったらその問題は作らず、別の確実な問題にする。
+- 「最新」「現在」「最大」など時期で変わりうる事実や、細かすぎる数字は避ける。
 - 問題文に答えそのものや、答えが丸わかりになる語を含めない。
 - 答えは短い語句（できれば10文字以内）。文章で答える問題、数値の範囲で答える問題は禁止。
 - choices は4つ。正解を1つだけ含み、他は紛らわしいが明確に誤りのもの。
@@ -338,6 +341,7 @@ function buildPrompt(st) {
 - aliases は入力解答で正解扱いにしてよい別表記（最大4つ、なければ空配列）。
 - explain は40字程度の短い解説。
 - 問題同士で答えや内容を重複させない。
+- 出力する前に、すべての問題について「問題文・正解・ほかの選択肢」をもう一度見直し、正解が本当に正しく、ほかの選択肢がすべて明確に誤りであることを確かめる。
 
 JSONの配列だけを返してください。形式の例:
 [{"q":"日本で一番高い山は？","choices":["富士山","北岳","奥穂高岳","槍ヶ岳"],"correct":0,"answer":"富士山","reading":"ふじさん","aliases":["富士"],"explain":"標高3776m。山梨県と静岡県にまたがる。"}]`;
@@ -371,6 +375,28 @@ function validateQs(raw, st) {
   const usable = st.m === 'assist' ? out.filter(i => { const n = [...i.target].length; return n >= 1 && n <= 12; }) : out;
   for (const i of usable) i.assist = buildAssist(i.target, otherPool);
   return usable;
+}
+function buildCheckPrompt(qs) {
+  const list = qs.map((q, i) => `${i + 1}. ${q.q}\n` + q.choices.map((c, k) => `  ${k}: ${c}`).join('\n')).join('\n');
+  return `あなたは厳しいクイズの校閲者です。次の4択クイズを1問ずつ、自分の知識だけで解いてください。
+
+- pick は正しいと思う選択肢の番号（0〜3）。
+- ok は、問題文に書かれた説明や前提がすべて事実で、正解がちょうど1つに決まり、あなたがその答えに確信を持てるときだけ true。
+- 問題文の説明の一部でも事実と違う（例: 実際には条件に当てはまらない、正解がその説明に合わない）なら ok は false。
+- 少しでも怪しい、諸説ある、情報が古い可能性がある、複数の選択肢が正解になりうる、どれも正解でない、のどれかなら ok は false。
+
+${list}
+
+JSONの配列だけを返してください。形式: [{"i":1,"pick":2,"ok":true}]`;
+}
+// A second, independent pass: the writer's answer must match a blind re-solve
+async function verifyQs(qs, signal) {
+  const raw = await aiWrite(buildCheckPrompt(qs), signal, 0);
+  const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.results) ? raw.results : [];
+  if (!arr.length) throw { code: 'invalid_json' };
+  const res = new Map();
+  for (const r of arr) if (r && typeof r === 'object') res.set(Number(r.i), r);
+  return qs.filter((q, i) => { const r = res.get(i + 1); return r && r.ok !== false && Number(r.pick) === q.correct; });
 }
 function genErrText(e) {
   return ({
@@ -516,7 +542,7 @@ async function geminiModels(key, signal) {
   const rank = n => (/preview|exp/.test(n) ? 2 : 0) + (/lite/.test(n) ? 1 : 0);
   return flash.sort((a, b) => rank(a) - rank(b) || ver(b) - ver(a) || a.length - b.length).slice(0, 4);
 }
-async function geminiWrite(key, prompt, signal) {
+async function geminiWrite(key, prompt, signal, temp = 0.7) {
   let models = [];
   try { models = JSON.parse(store.get('rq-gmodels') || '[]'); } catch {}
   if (!models.length) { models = await geminiModels(key, signal); store.set('rq-gmodels', JSON.stringify(models)); }
@@ -528,7 +554,7 @@ async function geminiWrite(key, prompt, signal) {
       r = await fetch(`${GEMINI}/models/${encodeURIComponent(m)}:generateContent`, {
         method: 'POST', signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 1 } })
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: temp } })
       });
     } catch (e) { if (signal.aborted) throw e; last = { code: 'net' }; continue; }
     if (r.status === 400 || r.status === 401 || r.status === 403) { const t = await r.text(); if (/API key|API_KEY/i.test(t)) throw { code: 'bad_key' }; last = { code: 'net' }; continue; }
@@ -542,6 +568,7 @@ async function geminiWrite(key, prompt, signal) {
   }
   throw last;
 }
+const aiWrite = (prompt, signal, temp) => H.ai.src === 'gemini' ? geminiWrite(H.ai.key, prompt, signal, temp) : freeWrite(prompt, signal);
 async function freeWrite(prompt, signal) {
   const body = JSON.stringify({ model: 'openai', messages: [{ role: 'user', content: prompt }] });
   const tries = [
@@ -754,13 +781,16 @@ async function hostStart() {
   const ctl = H.ctl = new AbortController();
   const t0 = Date.now();
   const tick = setInterval(() => { const el = $('#made'); if (el) el.textContent = Math.round((Date.now() - t0) / 1000) + ' 秒経過'; }, 500);
-  let qs = [], note = '';
+  let qs = [], note = '', warn = '', checked = false;
   try {
     if (H.ai.src !== 'bank') {
-      const prompt = buildPrompt(H.st);
-      const raw = H.ai.src === 'gemini' ? await geminiWrite(H.ai.key, prompt, ctl.signal) : await freeWrite(prompt, ctl.signal);
-      qs = validateQs(raw, H.st).slice(0, H.st.n);
+      const raw = await aiWrite(buildPrompt(H.st), ctl.signal, 0.7);
+      qs = validateQs(raw, H.st);
       if (qs.length < Math.min(3, H.st.n)) { qs = []; throw { code: 'too_few' }; }
+      H.msg = '答えが正しいか確かめています…'; hostPublish();
+      try { qs = await verifyQs(qs, ctl.signal); checked = true; }
+      catch (e) { if (ctl.signal.aborted) throw e; warn = '答えの確認ができなかったため、まちがった答えがまじっているかもしれません。'; }
+      qs = qs.slice(0, H.st.n);
     }
   } catch (e) {
     if (ctl.signal.aborted) { clearInterval(tick); H.ctl = null; if (S.role === 'host') { H.phase = 'lobby'; H.msg = ''; hostPublish(); } return; }
@@ -772,7 +802,13 @@ async function hostStart() {
   if (!qs.length) {
     qs = bankPick(H.st, H.used);
     if (note) toast(note + ' 内蔵の問題で出題します。');
+    else if (checked) toast('自動作成した問題が答えの確認を通らなかったため、内蔵の問題で出題します。');
+  } else if (qs.length < H.st.n && H.ai.src !== 'bank') {
+    const fill = bankPick({ ...H.st, n: H.st.n - qs.length }, H.used);
+    qs = qs.concat(fill);
+    if (!warn && fill.length) toast(`答えが怪しい問題を外したので、内蔵の問題を${fill.length}問まぜました。`);
   }
+  if (warn) toast(warn);
   H.qs = qs;
   for (const p of players()) H.scores.set(p.peer, 0);
   if (!H.st.hp) { H.preview = true; H.msg = '司会者が問題を確認しています…'; hostPublish(); }
