@@ -278,7 +278,14 @@ const DIFFS = [
 const GENRES = ['雑学', '日本史', '世界史', '地理', '理科・科学', 'アニメ・マンガ', 'ゲーム', 'スポーツ', '音楽', '映画', '芸能', '食べ物', 'IT・プログラミング', 'ことわざ・四字熟語', '動物', '乗り物', '国語・漢字', '算数・数学'];
 const DEFAULT_GENRES = ['雑学', '日本史', '地理', '理科・科学', 'スポーツ', 'アニメ・マンガ', '食べ物'];
 // display + prompt string for the chosen preset genres plus the free-text one
-const genreText = st => [...(st.gs || []), ...(st.ex ? [st.ex] : [])].join('・');
+const genreList = st => [...(st.gs || []), ...(st.ex ? [st.ex] : [])];
+const genreText = st => genreList(st).join('・');
+const genreQuote = st => genreList(st).map(x => `「${x}」`).join('、');
+function fitsGenre(q, st) {
+  if (!q.genre) return true;
+  const g = norm(q.genre);
+  return genreList(st).some(x => { const y = norm(x); return y === g || y.includes(g) || g.includes(y); });
+}
 const COUNTS = [5, 10, 15];
 const CPS = 9; // characters per second while a buzzer-mode question is read out
 const REVEAL_MS = 8000;
@@ -321,15 +328,17 @@ function buildAssist(target, otherPool) {
 
 // ---------- AI question generation ----------
 const genCount = n => n + Math.max(3, Math.ceil(n / 2));
-function buildPrompt(st) {
+function buildPrompt(st, count = genCount(st.n), avoid = []) {
   const [dl, dd] = DIFFS[st.d] || DIFFS[1];
-  return `あなたはプロのクイズ作家です。次の条件で日本語のクイズを${genCount(st.n)}問作ってください。
+  return `あなたはプロのクイズ作家です。次の条件で日本語のクイズを${count}問作ってください。
 
-ジャンル: ${st.genre}${(st.gs || []).length + (st.ex ? 1 : 0) > 1 ? '（これらのジャンルからバランスよく混ぜて出題する）' : ''}
+ジャンル: ${genreQuote(st)}${genreList(st).length > 1 ? '（これらのジャンルからバランスよく混ぜて出題する）' : '（すべての問題をこのジャンルから出題する）'}
 難易度: ${dl}（${dd}）
 
 ルール:
-- 事実として確実に正しい内容だけを出題する。諸説ある・時期で変わる・曖昧な問題は避ける。
+- すべての問題を、上に書いた「」のジャンルの中から出題する。ジャンルに当てはまらない問題は1問も作らない。
+- genre はその問題のジャンル名。上の「」の中の名前をそのまま書く。
+${avoid.length ? `- 次の語が答えになる問題は作らない: ${avoid.join('、')}\n` : ''}- 事実として確実に正しい内容だけを出題する。諸説ある・時期で変わる・曖昧な問題は避ける。
 - 自信が持てない知識は使わない。迷ったらその問題は作らず、別の確実な問題にする。
 - 「最新」「現在」「最大」など時期で変わりうる事実や、細かすぎる数字は避ける。
 - 問題文に答えそのものや、答えが丸わかりになる語を含めない。
@@ -344,7 +353,7 @@ function buildPrompt(st) {
 - 出力する前に、すべての問題について「問題文・正解・ほかの選択肢」をもう一度見直し、正解が本当に正しく、ほかの選択肢がすべて明確に誤りであることを確かめる。
 
 JSONの配列だけを、改行や字下げを入れずに1行で返してください。形式の例:
-[{"q":"日本で一番高い山は？","choices":["富士山","北岳","奥穂高岳","槍ヶ岳"],"correct":0,"answer":"富士山","reading":"ふじさん","aliases":["富士"],"explain":"標高3776m。山梨県と静岡県にまたがる。"}]`;
+[{"genre":"地理","q":"日本で一番高い山は？","choices":["富士山","北岳","奥穂高岳","槍ヶ岳"],"correct":0,"answer":"富士山","reading":"ふじさん","aliases":["富士"],"explain":"標高3776m。山梨県と静岡県にまたがる。"}]`;
 }
 function validateQs(raw, st) {
   const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.questions) ? raw.questions : [];
@@ -363,7 +372,8 @@ function validateQs(raw, st) {
       correct: order.indexOf(ci),
       reading: clean(it.reading, 30),
       aliases: Array.isArray(it.aliases) ? it.aliases.slice(0, 4).map(a => clean(a, 40)).filter(Boolean) : [],
-      explain: clean(it.explain, 120)
+      explain: clean(it.explain, 120),
+      genre: clean(it.genre, 30)
     };
     let target = norm(item.reading);
     if (!target || [...target].length > 12 || /[^ぁ-ゖー0-9a-z]/.test(target)) target = norm(answer);
@@ -376,7 +386,7 @@ function validateQs(raw, st) {
   for (const i of usable) i.assist = buildAssist(i.target, otherPool);
   return usable;
 }
-function buildCheckPrompt(qs) {
+function buildCheckPrompt(qs, st) {
   const list = qs.map((q, i) => `${i + 1}. ${q.q}\n` + q.choices.map((c, k) => `  ${k}: ${c}`).join('\n')).join('\n');
   return `あなたは厳しいクイズの校閲者です。次の4択クイズを1問ずつ、自分の知識だけで解いてください。
 
@@ -384,14 +394,15 @@ function buildCheckPrompt(qs) {
 - ok は、問題文に書かれた説明や前提がすべて事実で、正解がちょうど1つに決まり、あなたがその答えに確信を持てるときだけ true。
 - 問題文の説明の一部でも事実と違う（例: 実際には条件に当てはまらない、正解がその説明に合わない）なら ok は false。
 - 少しでも怪しい、諸説ある、情報が古い可能性がある、複数の選択肢が正解になりうる、どれも正解でない、のどれかなら ok は false。
+- 出題ジャンルは ${genreQuote(st)} です。問題がこのジャンルに当てはまらないときも ok は false。
 
 ${list}
 
 JSONの配列だけを返してください。形式: [{"i":1,"pick":2,"ok":true}]`;
 }
 // A second, independent pass: the writer's answer must match a blind re-solve
-async function verifyQs(qs, signal) {
-  const raw = await aiWrite(buildCheckPrompt(qs), signal, 0);
+async function verifyQs(qs, st, signal) {
+  const raw = await aiWrite(buildCheckPrompt(qs, st), signal, 0);
   const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.results) ? raw.results : [];
   if (!arr.length) throw { code: 'invalid_json' };
   const res = new Map();
@@ -505,16 +516,16 @@ const BANK = [
   ['乗り物', '飛行機の操縦室を何という？', ['コックピット', 'キャビン', 'デッキ', 'ギャレー'], 'こっくぴっと', ['コクピット'], 'キャビンは客室のこと。'],
   ['乗り物', '船の速さを表す単位は？', ['ノット', 'マイル', 'ヤード', 'フィート'], 'のっと', [], '1ノットは1時間に1海里進む速さ。']
 ];
-function bankPick(st, used) {
+function bankPick(st, used, strict = false) {
   const all = BANK.map((b, i) => ({ i, g: b[0] }));
   const want = st.gs || [];
   let pool = all.filter(x => want.includes(x.g));
-  if (pool.length < st.n) pool = pool.concat(shuffle(all.filter(x => !want.includes(x.g))).slice(0, st.n - pool.length));
+  if (!strict && pool.length < st.n) pool = pool.concat(shuffle(all.filter(x => !want.includes(x.g))).slice(0, st.n - pool.length));
   // prefer questions not yet asked in this session
   const fresh = shuffle(pool.filter(x => !used.has(x.i))), old = shuffle(pool.filter(x => used.has(x.i)));
   const picked = fresh.concat(old).slice(0, st.n + 4);
   picked.forEach(x => used.add(x.i));
-  const raw = picked.map(({ i }) => { const [, q, ch, reading, aliases, explain] = BANK[i]; return { q, choices: ch, correct: 0, answer: ch[0], reading, aliases, explain }; });
+  const raw = picked.map(({ i }) => { const [genre, q, ch, reading, aliases, explain] = BANK[i]; return { genre, q, choices: ch, correct: 0, answer: ch[0], reading, aliases, explain }; });
   return validateQs(raw, st).slice(0, st.n);
 }
 
@@ -804,6 +815,15 @@ function hostPublish() {
 function hostStop() { clearTimeout(H.timer); clearTimeout(H.buzzWait); H.ctl?.abort(); H.ctl = null; H.preview = false; }
 function addScore(peer, pts) { H.scores.set(peer, (H.scores.get(peer) || 0) + pts); }
 
+// one round: write, drop off-genre questions, then have the AI re-solve them blind
+async function aiBatch(st, count, avoid, signal) {
+  const raw = await aiWrite(buildPrompt(st, count, avoid), signal, 0.7);
+  const qs = validateQs(raw, st).filter(q => fitsGenre(q, st));
+  if (!qs.length) return { qs, checked: true };
+  H.msg = '答えとジャンルが正しいか確かめています…'; hostPublish();
+  try { return { qs: await verifyQs(qs, st, signal), checked: true }; }
+  catch (e) { if (signal.aborted) throw e; return { qs, checked: false }; }
+}
 async function hostStart() {
   hostStop();
   H.gid = rid(6); H.phase = 'loading'; H.msg = '問題を作成中…'; H.qs = []; H.scores = new Map();
@@ -811,16 +831,24 @@ async function hostStart() {
   const ctl = H.ctl = new AbortController();
   const t0 = Date.now();
   const tick = setInterval(() => { const el = $('#made'); if (el) el.textContent = Math.round((Date.now() - t0) / 1000) + ' 秒経過'; }, 500);
-  let qs = [], note = '', warn = '', checked = false;
+  const want = H.st.n;
+  let qs = [], note = '', unchecked = false;
   try {
     if (H.ai.src !== 'bank') {
-      const raw = await aiWrite(buildPrompt(H.st), ctl.signal, 0.7);
-      qs = validateQs(raw, H.st);
-      if (qs.length < Math.min(3, H.st.n)) { qs = []; throw { code: 'too_few' }; }
-      H.msg = '答えが正しいか確かめています…'; hostPublish();
-      try { qs = await verifyQs(qs, ctl.signal); checked = true; }
-      catch (e) { if (ctl.signal.aborted) throw e; warn = '答えの確認ができなかったため、まちがった答えがまじっているかもしれません。'; }
-      qs = qs.slice(0, H.st.n);
+      let r = await aiBatch(H.st, genCount(want), [], ctl.signal);
+      qs = r.qs; unchecked = !r.checked;
+      if (qs.length < want) {
+        // a second round for what is still missing
+        H.msg = '足りない分の問題を追加で作っています…'; hostPublish();
+        try {
+          r = await aiBatch(H.st, genCount(want - qs.length), qs.map(q => q.answer), ctl.signal);
+          const seen = new Set(qs.map(q => norm(q.answer)));
+          for (const q of r.qs) { const k = norm(q.answer); if (!seen.has(k)) { seen.add(k); qs.push(q); } }
+          if (!r.checked) unchecked = true;
+        } catch (e) { if (ctl.signal.aborted) throw e; }
+      }
+      qs = qs.slice(0, want);
+      if (!qs.length) throw { code: 'too_few' };
     }
   } catch (e) {
     if (ctl.signal.aborted) { clearInterval(tick); H.ctl = null; if (S.role === 'host') { H.phase = 'lobby'; H.msg = ''; hostPublish(); } return; }
@@ -829,16 +857,22 @@ async function hostStart() {
   clearInterval(tick);
   H.ctl = null;
   if (S.role !== 'host') return;
-  if (!qs.length) {
-    qs = bankPick(H.st, H.used);
-    if (note) toast(note + ' 内蔵の問題で出題します。');
-    else if (checked) toast('自動作成した問題が答えの確認を通らなかったため、内蔵の問題で出題します。');
-  } else if (qs.length < H.st.n && H.ai.src !== 'bank') {
-    const fill = bankPick({ ...H.st, n: H.st.n - qs.length }, H.used);
-    qs = qs.concat(fill);
-    if (!warn && fill.length) toast(`答えが怪しい問題を外したので、内蔵の問題を${fill.length}問まぜました。`);
+  const fromAi = qs.length;
+  if (qs.length < want) {
+    const seen = new Set(qs.map(q => norm(q.answer)));
+    qs = qs.concat(bankPick({ ...H.st, n: want - qs.length + 4 }, H.used, true).filter(q => !seen.has(norm(q.answer)))).slice(0, want);
   }
-  if (warn) toast(warn);
+  const msgs = [];
+  if (note) msgs.push(note);
+  if (!qs.length) {
+    qs = bankPick(H.st, H.used, false);
+    msgs.push('選んだジャンルの問題を用意できなかったため、ほかのジャンルの内蔵問題で出題します。');
+  } else {
+    if (qs.length > fromAi && H.ai.src !== 'bank') msgs.push(`同じジャンルの内蔵問題を${qs.length - fromAi}問まぜました。`);
+    if (qs.length < want) msgs.push(`選んだジャンルに合う問題が${qs.length}問しか用意できなかったので、${qs.length}問で出題します。`);
+  }
+  if (unchecked && fromAi) msgs.push('答えの確認ができなかった問題があり、まちがいがまじっているかもしれません。');
+  if (msgs.length) toast(msgs.join(' '));
   H.qs = qs;
   for (const p of players()) H.scores.set(p.peer, 0);
   if (!H.st.hp) { H.preview = true; H.msg = '司会者が問題を確認しています…'; hostPublish(); }
@@ -1038,6 +1072,7 @@ function renderLobby(g) {
       ${host ? `<div class="set-grid">
         <div class="f">ジャンル（いくつでも選べます・選んだジャンルから混ぜて出題）
           <div class="chips" id="genreChips">${GENRES.map(x => `<button type="button" data-g="${esc(x)}" aria-pressed="${H.st.gs.includes(x)}">${esc(x)}</button>`).join('')}</div>
+          <p class="muted" id="gSel" style="margin:2px 0 0;font-size:13px;font-weight:400"></p>
           <div class="chips"><button type="button" id="gAll">すべて選ぶ</button><button type="button" id="gNone">すべて外す</button><button type="button" id="gDef">初期ジャンルに戻す</button></div>
         </div>
         <label class="f">ほかのジャンルを追加（自由入力）<input type="text" id="genre" maxlength="30" placeholder="例: 鉄道 / ポケモン / 江戸時代の文化" value="${esc(H.st.ex)}"></label>
@@ -1066,7 +1101,8 @@ function renderLobby(g) {
     if (!host) return;
     const g = $('#genre');
     const setGs = gs => { const ex = H.st.ex; hostSetting({ gs, genre: genreText({ gs, ex }) }); markChips(); };
-    g.oninput = () => { const ex = clean(g.value, 30); hostSetting({ ex, genre: genreText({ gs: H.st.gs, ex }) }); };
+    g.oninput = () => { const ex = clean(g.value, 30); hostSetting({ ex, genre: genreText({ gs: H.st.gs, ex }) }); markChips(); };
+    markChips();
     $('#genreChips').onclick = e => {
       const b = e.target.closest('button'); if (!b) return;
       const x = b.dataset.g;
@@ -1091,7 +1127,11 @@ function renderLobby(g) {
       beep('tick'); hostStart();
     };
   });
-  function markChips() { [...$('#genreChips').children].forEach(x => x.setAttribute('aria-pressed', H.st.gs.includes(x.dataset.g))); }
+  function markChips() {
+    [...$('#genreChips').children].forEach(x => x.setAttribute('aria-pressed', H.st.gs.includes(x.dataset.g)));
+    const l = genreList(H.st), el = $('#gSel'); if (!el) return;
+    el.textContent = !l.length ? 'ジャンルが選ばれていません。' : `出題するジャンル（${l.length}）: ${l.join(' / ')}` + (l.length > 1 ? '　※1つだけにしたいときは「すべて外す」を押してから選んでください' : '');
+  }
   // live parts
   const ps = roomPeers().filter(p => p.pres.n);
   $('#plist').innerHTML = ps.map(p => `<li>${esc(clean(p.pres.n, 12))} ${p.pres.r === 'h' ? '<span class="tag">HOST</span>' : ''}${p.me ? '<span class="tag you">あなた</span>' : ''}${p.pres.r === 'h' && !p.pres.hp ? '<span class="muted" style="font-size:12px">司会</span>' : ''}</li>`).join('');
