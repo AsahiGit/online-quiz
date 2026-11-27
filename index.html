@@ -1,0 +1,1294 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>オンラインクイズ</title>
+<meta name="description" content="友だちと部屋コードで集まって、4択・入力・アシスト入力の早押しクイズで対戦できる無料のクイズゲーム。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2228%22 fill=%22%23ffb22e%22/%3E%3Ctext x=%2232%22 y=%2243%22 font-size=%2232%22 text-anchor=%22middle%22 font-family=%22sans-serif%22 font-weight=%22900%22 fill=%22%232a1700%22%3EQ%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@400;700;900&family=Chakra+Petch:wght@500;700&display=swap">
+<style>
+/* Layout: TV quiz studio. Header strip, then stage (question + answer zone) beside a scoreboard column; stacks on narrow screens. Deliberately single dark theme. */
+:root {
+  --stage: #0e1130;
+  --stage-2: #151a44;
+  --panel: #1b2054;
+  --line: #2f3678;
+  --ink: #f4f2ff;
+  --muted: #a5a9d8;
+  --amber: #ffb22e;
+  --amber-ink: #2a1700;
+  --A: #e5485e; --B: #2d86f5; --C: #1fa877; --D: #e9b81a;
+  --ok: #34d399; --ng: #ff5d6c;
+  --f-display: "Dela Gothic One", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --f-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+  --f-num: "Chakra Petch", "Zen Kaku Gothic New", ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+html, body { height: 100%; }
+body {
+  background: radial-gradient(1200px 520px at 50% -120px, #2a2f7a 0%, transparent 70%), var(--stage);
+  background-color: var(--stage);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: 15px;
+  line-height: 1.6;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+#app {
+  max-width: 1240px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 14px 40px;
+  display: grid; gap: 18px;
+}
+.top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.logo { font-family: var(--f-display); font-size: 20px; letter-spacing: .02em; display: flex; align-items: center; gap: 10px; }
+.logo .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 14px var(--amber); }
+.top .spacer { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.pill b { color: var(--ink); font-family: var(--f-num); letter-spacing: .12em; }
+.pill.live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.pill.solo::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+
+.btn { border: 0; border-radius: 10px; padding: 11px 20px; font-weight: 700; background: var(--panel); border: 1px solid var(--line); }
+.btn:hover { background: var(--stage-2); }
+.btn.primary { background: var(--amber); color: var(--amber-ink); border-color: transparent; }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.small { padding: 6px 12px; font-size: 13px; }
+input[type=text], input[type=password] { width: 100%; background: var(--stage); border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; }
+input[type=text]::placeholder { color: #6d72a8; }
+label.f { display: grid; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 700; }
+.muted { color: var(--muted); }
+.err { color: var(--ng); font-weight: 700; }
+
+/* Home */
+.home { display: grid; grid-template-columns: 1.2fr 1fr; gap: 28px; align-items: center; padding-block: 30px; }
+.home h1 { font-family: var(--f-display); font-weight: 400; font-size: clamp(44px, 7vw, 86px); line-height: 1.02; margin: 0 0 18px; text-wrap: balance; }
+.home h1 span { color: var(--amber); }
+.home .lead { max-width: 34em; color: var(--muted); font-size: 16px; margin: 0 0 22px; }
+.modes { display: flex; flex-wrap: wrap; gap: 8px; }
+.modes span { padding: 4px 12px; border-radius: 6px; background: var(--stage-2); border: 1px solid var(--line); font-size: 13px; font-weight: 700; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px; display: grid; gap: 14px; }
+.row { display: flex; gap: 10px; align-items: end; }
+.row > :first-child { flex: 1; min-width: 0; }
+.or { text-align: center; color: var(--muted); font-size: 12px; letter-spacing: .2em; }
+#codein { text-transform: uppercase; font-family: var(--f-num); letter-spacing: .3em; font-size: 18px; }
+
+/* Lobby */
+.lobby { display: grid; grid-template-columns: 1fr 320px; gap: 18px; align-items: start; }
+.code-big { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.code-big .c { font-family: var(--f-num); font-weight: 700; font-size: 44px; letter-spacing: .25em; color: var(--amber); line-height: 1; }
+.set-grid { display: grid; gap: 16px; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--stage); font-weight: 700; font-size: 14px; }
+.seg button[aria-pressed=true] { background: var(--amber); color: var(--amber-ink); border-color: transparent; }
+.seg button small { display: block; font-weight: 400; font-size: 11px; opacity: .8; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { padding: 4px 11px; border-radius: 999px; border: 1px solid var(--line); background: transparent; font-size: 13px; }
+.chips button[aria-pressed=true] { border-color: var(--amber); color: var(--amber); }
+.check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.plist li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--stage); border-radius: 8px; }
+.tag { font-size: 11px; font-weight: 900; padding: 1px 7px; border-radius: 4px; background: var(--amber); color: var(--amber-ink); letter-spacing: .05em; }
+.tag.you { background: var(--line); color: var(--ink); }
+.summary { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 14px; }
+.summary dt { color: var(--muted); }
+.summary dd { margin: 0; font-weight: 700; }
+
+/* Game */
+.game { display: grid; grid-template-columns: 1fr 290px; gap: 18px; align-items: start; }
+.stage { display: grid; gap: 14px; min-width: 0; }
+.qhead { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.qnum { font-family: var(--f-num); font-weight: 700; font-size: 22px; }
+.qnum small { color: var(--muted); font-size: 15px; }
+.timer { height: 8px; background: var(--stage-2); border-radius: 99px; overflow: hidden; }
+.timer i { display: block; height: 100%; width: 100%; background: var(--amber); transform-origin: left; }
+.timer.low i { background: var(--ng); }
+.tsec { font-family: var(--f-num); font-weight: 700; min-width: 3.2em; text-align: right; }
+.qcard {
+  background: linear-gradient(180deg, #232a6e, #1a1f55);
+  border: 1px solid #3a4290; border-radius: 18px; padding: 28px 30px; min-height: 170px;
+  display: grid; align-content: center; box-shadow: 0 18px 50px -24px #000;
+}
+.qcard p { margin: 0; font-size: clamp(19px, 2.3vw, 26px); font-weight: 700; line-height: 1.65; overflow-wrap: anywhere; }
+.qcard .caret { display: inline-block; width: .55em; height: 1.1em; vertical-align: -0.15em; background: var(--amber); margin-left: 2px; animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.qcard.enter { animation: drop .45s cubic-bezier(.2,.9,.3,1.2); }
+@keyframes drop { from { transform: translateY(-14px) scale(.98); opacity: 0; } }
+.zone { display: grid; gap: 12px; min-height: 120px; }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ch { display: flex; align-items: center; gap: 12px; text-align: left; padding: 16px 16px; border-radius: 12px; border: 0; font-weight: 700; font-size: 17px; color: #fff; min-height: 64px; }
+.ch .k { font-family: var(--f-num); font-size: 13px; width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; background: rgba(0,0,0,.25); flex: none; }
+.ch:nth-child(1) { background: var(--A); } .ch:nth-child(2) { background: var(--B); }
+.ch:nth-child(3) { background: var(--C); } .ch:nth-child(4) { background: var(--D); color: #2a2000; }
+.ch:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
+.ch.dim { opacity: .3; }
+.ch.right { outline: 4px solid #fff; outline-offset: 2px; }
+.ansrow { display: flex; gap: 10px; }
+.ansrow input { font-size: 20px; padding: 14px 16px; }
+.slots { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.slot { width: 46px; height: 54px; border-radius: 8px; border: 2px solid var(--line); background: var(--stage); display: grid; place-items: center; font-size: 26px; font-weight: 900; }
+.slot.cur { border-color: var(--amber); }
+.picks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; max-width: 520px; width: 100%; margin: 0 auto; }
+.pick { height: 72px; border-radius: 12px; border: 0; font-size: 30px; font-weight: 900; color: #fff; position: relative; }
+.pick:nth-child(1) { background: var(--A); } .pick:nth-child(2) { background: var(--B); }
+.pick:nth-child(3) { background: var(--C); } .pick:nth-child(4) { background: var(--D); color: #2a2000; }
+.pick .k { position: absolute; top: 5px; left: 8px; font-size: 11px; font-family: var(--f-num); opacity: .7; }
+.buzzer {
+  justify-self: center; width: 190px; height: 190px; border-radius: 50%; border: 0;
+  background: radial-gradient(circle at 40% 35%, #ff8f9c, var(--A) 55%, #9b1c30);
+  box-shadow: 0 10px 0 #6d1222, 0 20px 40px -10px #000; color: #fff;
+  font-family: var(--f-display); font-size: 30px; display: grid; place-items: center; line-height: 1.2;
+}
+.buzzer small { font-family: var(--f-body); font-size: 12px; font-weight: 700; opacity: .85; }
+.buzzer:active:not(:disabled) { transform: translateY(6px); box-shadow: 0 4px 0 #6d1222, 0 10px 20px -10px #000; }
+.buzzer:disabled { filter: grayscale(.8) brightness(.6); }
+.notice { text-align: center; padding: 22px; border-radius: 14px; background: var(--stage-2); border: 1px dashed var(--line); font-weight: 700; font-size: 17px; }
+.notice.hot { border: 2px solid var(--amber); color: var(--amber); }
+.reveal { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: center; background: var(--panel); border-radius: 16px; padding: 20px 22px; border: 1px solid var(--line); }
+.stamp { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; font-family: var(--f-display); font-size: 54px; line-height: 1; }
+.stamp.ok { color: var(--ok); border: 6px solid var(--ok); }
+.stamp.ng { color: var(--ng); border: 6px solid var(--ng); }
+.stamp.na { color: var(--muted); border: 6px solid var(--line); font-size: 18px; }
+.stamp { animation: stamp .35s cubic-bezier(.2,1.4,.4,1); }
+@keyframes stamp { from { transform: scale(1.8) rotate(-12deg); opacity: 0; } }
+.reveal .ans { font-family: var(--f-display); font-size: clamp(22px, 3vw, 32px); line-height: 1.3; }
+.reveal .lbl { font-size: 12px; color: var(--muted); letter-spacing: .15em; font-weight: 700; }
+.reveal p { margin: 4px 0 0; color: var(--muted); }
+.results { display: flex; flex-wrap: wrap; gap: 6px; }
+.results span { font-size: 13px; padding: 3px 10px; border-radius: 6px; background: var(--stage-2); }
+.results .o { color: var(--ok); } .results .x { color: var(--ng); }
+.hostbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding-top: 4px; border-top: 1px solid var(--line); }
+.hostbar .muted { font-size: 13px; flex: 1; min-width: 12em; }
+.board { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
+.board h3 { margin: 0; font-size: 13px; letter-spacing: .2em; color: var(--muted); }
+.scores { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.scores li { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 8px 10px; background: var(--stage); border-radius: 8px; }
+.scores li.me { box-shadow: inset 0 0 0 1px var(--amber); }
+.scores .rk { font-family: var(--f-num); color: var(--muted); font-weight: 700; }
+.scores .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.scores .st { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+.scores .st.ans { color: var(--amber); } .scores .st.o { color: var(--ok); } .scores .st.x { color: var(--ng); }
+.scores .pt { font-family: var(--f-num); font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+
+/* Loading, preview, end */
+.center { display: grid; justify-items: center; gap: 16px; text-align: center; padding-block: 60px; }
+.spinner { width: 54px; height: 54px; border-radius: 50%; border: 5px solid var(--line); border-top-color: var(--amber); animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.big { font-family: var(--f-display); font-size: 26px; }
+.prev { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.prev li { display: grid; grid-template-columns: auto 1fr; gap: 12px; padding: 12px 14px; background: var(--panel); border-radius: 10px; border: 1px solid var(--line); }
+.prev li.off { opacity: .45; }
+.prev .a { color: var(--amber); font-weight: 700; }
+.podium { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: min(520px, 100%); }
+.podium li { display: grid; grid-template-columns: 48px 1fr auto; gap: 12px; align-items: center; padding: 14px 18px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); text-align: left; }
+.podium li:first-child { border: 2px solid var(--amber); background: #2a2650; }
+.podium .rk { font-family: var(--f-display); font-size: 24px; color: var(--muted); }
+.podium li:first-child .rk { color: var(--amber); }
+.podium .pt { font-family: var(--f-num); font-weight: 700; font-size: 22px; }
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--stage); padding: 10px 18px; border-radius: 10px; font-weight: 700; z-index: 20; max-width: calc(100% - 32px); }
+.keys { font-size: 12px; color: var(--muted); text-align: center; }
+kbd { font-family: var(--f-num); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; }
+
+@media (max-width: 900px) {
+  .home, .lobby, .game { grid-template-columns: 1fr; }
+  .home { padding-block: 10px; }
+}
+@media (max-width: 520px) {
+  .choices { grid-template-columns: 1fr; }
+  .qcard { padding: 20px; }
+  .row { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <header class="top">
+    <div class="logo"><span class="dot"></span>オンラインクイズ</div>
+    <div class="spacer"></div>
+    <span id="roomPill" class="pill" hidden></span>
+    <span id="netPill" class="pill">接続を確認中…</span>
+  </header>
+  <main id="main"></main>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(() => {
+'use strict';
+
+// ---------- small helpers ----------
+const $ = (s, r = document) => r.querySelector(s);
+const main = $('#main');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ue000-\uf8ff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+const rid = (n, abc = 'abcdefghjkmnpqrstuvwxyz23456789') => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => abc[b % abc.length]).join('');
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const bytes = o => new TextEncoder().encode(JSON.stringify(o)).length;
+const store = {
+  get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+};
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3200); }
+
+// ---------- sound ----------
+let actx = null;
+function beep(kind) {
+  try {
+    actx = actx || new AudioContext();
+    const seq = { buzz: [[880, .09], [1320, .14]], ok: [[784, .1], [988, .1], [1319, .22]], ng: [[220, .28]], tick: [[660, .05]], start: [[523, .08], [659, .08], [784, .14]] }[kind] || [];
+    let t = actx.currentTime;
+    for (const [f, d] of seq) {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = kind === 'ng' ? 'sawtooth' : 'square'; o.frequency.value = f;
+      g.gain.setValueAtTime(.06, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+      o.connect(g).connect(actx.destination); o.start(t); o.stop(t + d); t += d * .9;
+    }
+  } catch {}
+}
+
+// ---------- quiz settings ----------
+const MODES = {
+  choice: { label: '4択', note: '4つから選ぶ', all: 15000, buzz: 7000 },
+  input: { label: '入力', note: '答えを自由に入力', all: 30000, buzz: 15000 },
+  assist: { label: 'アシスト入力', note: '1文字ずつ4候補から', all: 25000, buzz: 12000 }
+};
+const RULES = { all: { label: '一斉回答', note: '全員が答える・早いほど高得点' }, buzz: { label: '早押し', note: '先に押した人が解答権' } };
+const DIFFS = [
+  ['かんたん', '小学生でも答えられる基礎レベル'],
+  ['ふつう', '一般常識レベル'],
+  ['むずかしい', 'クイズ好きが唸るレベル'],
+  ['鬼', '上級者でも難しいマニアックなレベル']
+];
+const GENRES = ['雑学', '日本史', '世界史', '地理', '理科・科学', 'アニメ・マンガ', 'ゲーム', 'スポーツ', '音楽', '映画', '芸能', '食べ物', 'IT・プログラミング', 'ことわざ・四字熟語', '動物', '乗り物', '国語・漢字', '算数・数学'];
+const DEFAULT_GENRES = ['雑学', '日本史', '地理', '理科・科学', 'スポーツ', 'アニメ・マンガ', '食べ物'];
+// display + prompt string for the chosen preset genres plus the free-text one
+const genreText = st => [...(st.gs || []), ...(st.ex ? [st.ex] : [])].join('・');
+const COUNTS = [5, 10, 15];
+const CPS = 9; // characters per second while a buzzer-mode question is read out
+const REVEAL_MS = 8000;
+
+// ---------- answer judging ----------
+function norm(s) {
+  return String(s ?? '').normalize('NFKC').toLowerCase()
+    .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[\s・･,，、。.．!！?？「」『』()（）\[\]【】\-‐–—_~〜'"“”’]/g, '');
+}
+function lev(a, b) {
+  a = [...a]; b = [...b];
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+function judge(q, v) {
+  if (typeof v === 'number') return v === q.correct;
+  const x = norm(v); if (!x) return false;
+  const targets = [q.answer, q.reading, q.target, ...(q.aliases || [])].map(norm).filter(Boolean);
+  return targets.some(t => t === x || ([...t].length >= 5 && lev(t, x) <= 1));
+}
+
+// ---------- assist (one character at a time from four candidates) ----------
+const POOLS = {
+  hira: [...'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんがぎぐげござじずぜぞだでどばびぶべぼぱぴぷぺぽっゃゅょー'],
+  digit: [...'0123456789'],
+  latin: [...'abcdefghijklmnopqrstuvwxyz']
+};
+const classOf = ch => /[ぁ-ゖー]/.test(ch) ? 'hira' : /[0-9]/.test(ch) ? 'digit' : /[a-z]/.test(ch) ? 'latin' : 'other';
+function buildAssist(target, otherPool) {
+  return [...target].map(ch => {
+    const pool = (POOLS[classOf(ch)] || otherPool).filter(c => c !== ch);
+    const decoys = shuffle([...new Set(pool)]).slice(0, 3);
+    return shuffle([ch, ...decoys]).map(c => /[a-z]/.test(c) ? c.toUpperCase() : c);
+  });
+}
+
+// ---------- AI question generation ----------
+function buildPrompt(st) {
+  const [dl, dd] = DIFFS[st.d] || DIFFS[1];
+  return `あなたはプロのクイズ作家です。次の条件で日本語のクイズを${st.n + 2}問作ってください。
+
+ジャンル: ${st.genre}${(st.gs || []).length + (st.ex ? 1 : 0) > 1 ? '（これらのジャンルからバランスよく混ぜて出題する）' : ''}
+難易度: ${dl}（${dd}）
+
+ルール:
+- 事実として確実に正しい内容だけを出題する。諸説ある・時期で変わる・曖昧な問題は避ける。
+- 問題文に答えそのものや、答えが丸わかりになる語を含めない。
+- 答えは短い語句（できれば10文字以内）。文章で答える問題、数値の範囲で答える問題は禁止。
+- choices は4つ。正解を1つだけ含み、他は紛らわしいが明確に誤りのもの。
+- correct は choices の中の正解の位置（0〜3）。
+- answer は正解の表記（choices の正解と同じ文字列）。
+- reading は答えの読み。ひらがな（長音は「ー」）だけで書く。答えが英字や数字ならその英数字。記号・空白は入れない。12文字以内。
+- aliases は入力解答で正解扱いにしてよい別表記（最大4つ、なければ空配列）。
+- explain は40字程度の短い解説。
+- 問題同士で答えや内容を重複させない。
+
+JSONの配列だけを返してください。形式の例:
+[{"q":"日本で一番高い山は？","choices":["富士山","北岳","奥穂高岳","槍ヶ岳"],"correct":0,"answer":"富士山","reading":"ふじさん","aliases":["富士"],"explain":"標高3776m。山梨県と静岡県にまたがる。"}]`;
+}
+function validateQs(raw, st) {
+  const arr = Array.isArray(raw) ? raw : Array.isArray(raw?.questions) ? raw.questions : [];
+  const out = [];
+  for (const it of arr) {
+    if (!it || typeof it !== 'object') continue;
+    const q = clean(it.q, 280);
+    const ch = Array.isArray(it.choices) ? it.choices.slice(0, 4).map(c => clean(c, 40)) : [];
+    const ci = Number(it.correct);
+    if (!q || ch.length !== 4 || ch.some(c => !c) || !(ci >= 0 && ci <= 3)) continue;
+    const answer = clean(it.answer, 40) || ch[ci];
+    const order = shuffle([0, 1, 2, 3]);
+    const item = {
+      q, answer,
+      choices: order.map(i => ch[i]),
+      correct: order.indexOf(ci),
+      reading: clean(it.reading, 30),
+      aliases: Array.isArray(it.aliases) ? it.aliases.slice(0, 4).map(a => clean(a, 40)).filter(Boolean) : [],
+      explain: clean(it.explain, 120)
+    };
+    let target = norm(item.reading);
+    if (!target || [...target].length > 12 || /[^ぁ-ゖー0-9a-z]/.test(target)) target = norm(answer);
+    item.target = target;
+    out.push(item);
+  }
+  // other-script pool for assist decoys (kanji etc.) from every answer in the set
+  const otherPool = [...new Set(out.flatMap(i => [...i.target]).filter(c => classOf(c) === 'other').concat([...'日本人大中小山川田金国東西南北上下年月火水木土']))];
+  const usable = st.m === 'assist' ? out.filter(i => { const n = [...i.target].length; return n >= 1 && n <= 12; }) : out;
+  for (const i of usable) i.assist = buildAssist(i.target, otherPool);
+  return usable;
+}
+function genErrText(e) {
+  return ({
+    bad_key: 'Gemini のAPIキーが正しくないようです。',
+    quota: '自動作成の利用上限に達しました。',
+    net: '自動作成のサーバーにつながりませんでした。',
+    invalid_json: '自動作成した問題をうまく読み取れませんでした。',
+    too_few: '自動作成で使える問題が少なすぎました。'
+  })[e?.code] || '自動作成に失敗しました。';
+}
+
+// ---------- built-in questions (always available, no key needed) ----------
+// [genre, question, choices with the correct one first, reading, aliases, explanation]
+const BANK = [
+  ['雑学', '1年でいちばん昼が長い日を何という？', ['夏至', '冬至', '春分', '秋分'], 'げし', [], '北半球では6月21日ごろ。'],
+  ['雑学', 'トランプのカードはジョーカーを除くと何枚？', ['52枚', '48枚', '54枚', '50枚'], '52', ['52'], '4種類のマーク×13枚。'],
+  ['雑学', '日本の国鳥に選ばれている鳥は？', ['キジ', 'トキ', 'ツル', 'ハト'], 'きじ', ['雉'], '1947年に日本鳥学会が選定。'],
+  ['雑学', '日本の郵便番号は何桁？', ['7桁', '5桁', '6桁', '8桁'], '7', ['7', '七桁'], '1998年に7桁になった。'],
+  ['雑学', '1ダースは何個？', ['12個', '10個', '6個', '24個'], '12', ['12'], '12ダースで1グロス。'],
+  ['雑学', 'パンダが主に食べる植物は？', ['竹', '松', '桜', '杉'], 'たけ', ['笹', 'ササ', 'タケ'], '竹や笹を1日に十数kg食べる。'],
+  ['雑学', '虹の色は日本では一般に何色とされる？', ['7色', '5色', '6色', '8色'], '7', ['7', '七色', 'なないろ'], '国や時代によって数え方が違う。'],
+  ['雑学', '「エスカルゴ」は何を使った料理？', ['カタツムリ', 'カエル', 'カニ', 'ウナギ'], 'かたつむり', [], 'フランス料理の前菜として有名。'],
+  ['日本史', '鎌倉幕府を開いた人物は？', ['源頼朝', '足利尊氏', '徳川家康', '平清盛'], 'みなもとのよりとも', ['頼朝'], '1192年に征夷大将軍となった。'],
+  ['日本史', '江戸幕府の初代将軍は？', ['徳川家康', '徳川秀忠', '徳川家光', '織田信長'], 'とくがわいえやす', ['家康'], '1603年に江戸に幕府を開いた。'],
+  ['日本史', '本能寺の変で織田信長を討った武将は？', ['明智光秀', '豊臣秀吉', '柴田勝家', '武田信玄'], 'あけちみつひで', ['光秀'], '1582年の出来事。'],
+  ['日本史', '645年に始まった政治改革は？', ['大化の改新', '建武の新政', '享保の改革', '明治維新'], 'たいかのかいしん', [], '中大兄皇子と中臣鎌足が中心。'],
+  ['日本史', '1853年に黒船で浦賀に来航したアメリカの人物は？', ['ペリー', 'ハリス', 'ザビエル', 'マッカーサー'], 'ぺりー', [], '翌年に日米和親条約が結ばれた。'],
+  ['日本史', '『源氏物語』を書いた人物は？', ['紫式部', '清少納言', '和泉式部', '小野小町'], 'むらさきしきぶ', [], '平安時代中期の長編物語。'],
+  ['日本史', '関ヶ原の戦いが起きた年は？', ['1600年', '1582年', '1615年', '1603年'], '1600', ['1600'], '「天下分け目の戦い」と呼ばれる。'],
+  ['日本史', '聖徳太子が定めたとされる、役人の心構えを示したものは？', ['十七条の憲法', '大宝律令', '御成敗式目', '武家諸法度'], 'じゅうしちじょうのけんぽう', ['憲法十七条'], '604年に定められたとされる。'],
+  ['世界史', 'フランス革命が始まった年は？', ['1789年', '1776年', '1804年', '1848年'], '1789', ['1789'], 'バスティーユ牢獄の襲撃から始まった。'],
+  ['世界史', '古代エジプトの王の称号は？', ['ファラオ', 'カエサル', 'スルタン', 'ハーン'], 'ふぁらお', [], 'ピラミッドは王の墓とされる。'],
+  ['世界史', 'アメリカ合衆国の初代大統領は？', ['ワシントン', 'リンカーン', 'ジェファーソン', 'アダムズ'], 'わしんとん', ['ジョージ・ワシントン'], '1789年に就任した。'],
+  ['世界史', '「万里の長城」がある国は？', ['中国', 'モンゴル', '韓国', 'インド'], 'ちゅうごく', ['中華人民共和国'], '北方の騎馬民族に備えて築かれた。'],
+  ['地理', '日本でいちばん長い川は？', ['信濃川', '利根川', '石狩川', '北上川'], 'しなのがわ', [], '長さは約367km。'],
+  ['地理', '日本でいちばん面積が大きい湖は？', ['琵琶湖', '霞ヶ浦', 'サロマ湖', '猪苗代湖'], 'びわこ', [], '滋賀県の面積の約6分の1を占める。'],
+  ['地理', 'オーストラリアの首都は？', ['キャンベラ', 'シドニー', 'メルボルン', 'パース'], 'きゃんべら', [], '首都として計画的に造られた都市。'],
+  ['地理', '世界でいちばん面積が大きい国は？', ['ロシア', 'カナダ', '中国', 'アメリカ'], 'ろしあ', ['ロシア連邦'], '日本の約45倍の広さ。'],
+  ['地理', '日本の都道府県の数は？', ['47', '43', '45', '48'], '47', ['47'], '1都1道2府43県。'],
+  ['地理', '世界でいちばん高い山は？', ['エベレスト', 'K2', 'キリマンジャロ', 'デナリ'], 'えべれすと', ['チョモランマ', 'サガルマータ'], '標高は約8849m。'],
+  ['地理', 'ナイル川が流れる大陸は？', ['アフリカ', 'アジア', '南アメリカ', 'ヨーロッパ'], 'あふりか', ['アフリカ大陸'], '地中海に注ぐ世界有数の長い川。'],
+  ['地理', '日本の最南端の島は？', ['沖ノ鳥島', '南鳥島', '与那国島', '波照間島'], 'おきのとりしま', [], '東京都小笠原村に属する。'],
+  ['理科・科学', '水の化学式は？', ['H2O', 'CO2', 'O2', 'NaCl'], 'h2o', [], '水素原子2つと酸素原子1つ。'],
+  ['理科・科学', '太陽系でいちばん大きい惑星は？', ['木星', '土星', '天王星', '海王星'], 'もくせい', [], '直径は地球の約11倍。'],
+  ['理科・科学', '植物が光を使って養分をつくるはたらきは？', ['光合成', '呼吸', '蒸散', '発酵'], 'こうごうせい', [], '二酸化炭素と水からでんぷんなどをつくる。'],
+  ['理科・科学', '元素記号「Fe」が表す元素は？', ['鉄', '銅', '金', '鉛'], 'てつ', [], 'ラテン語の ferrum から。'],
+  ['理科・科学', '血液の中で酸素を運ぶのは？', ['赤血球', '白血球', '血小板', '血しょう'], 'せっけっきゅう', [], 'ヘモグロビンが酸素と結びつく。'],
+  ['理科・科学', '1気圧で水が沸騰する温度は何℃？', ['100℃', '90℃', '80℃', '120℃'], '100', ['100', '100度'], '山の上では低い温度で沸騰する。'],
+  ['理科・科学', '地球から見て月が太陽を隠す現象は？', ['日食', '月食', '流星', '白夜'], 'にっしょく', [], '太陽・月・地球が一直線に並ぶときに起こる。'],
+  ['理科・科学', '空気中の気体でいちばん多いのは？', ['窒素', '酸素', '二酸化炭素', 'アルゴン'], 'ちっそ', [], '体積の約78%を占める。'],
+  ['スポーツ', 'サッカーで1チームがフィールドに出せる人数は？', ['11人', '9人', '10人', '12人'], '11', ['11'], 'ゴールキーパーを含む。'],
+  ['スポーツ', 'プロ野球の1試合は基本何回まで？', ['9回', '7回', '8回', '12回'], '9', ['9'], '同点なら延長戦になる。'],
+  ['スポーツ', 'バスケットボールで3ポイントラインの外から決めたシュートは何点？', ['3点', '2点', '1点', '4点'], '3', ['3'], 'フリースローは1点。'],
+  ['スポーツ', '大相撲で最高位の地位は？', ['横綱', '大関', '関脇', '小結'], 'よこづな', [], '綱を締めて土俵入りをする。'],
+  ['スポーツ', 'テニスで0点を表す言葉は？', ['ラブ', 'ゼロ', 'デュース', 'アド'], 'らぶ', [], '0→15→30→40と数える。'],
+  ['スポーツ', 'ゴルフで規定打数より1打少なくホールを終えることは？', ['バーディー', 'イーグル', 'ボギー', 'パー'], 'ばーでぃー', ['バーディ'], '2打少ないとイーグル。'],
+  ['スポーツ', 'ラグビーでボールを相手のインゴールに置いて得点することは？', ['トライ', 'タッチダウン', 'ゴール', 'ドロップ'], 'とらい', [], 'トライは5点。'],
+  ['スポーツ', '卓球の1ゲームは何点先取？', ['11点', '21点', '15点', '10点'], '11', ['11'], '10対10になったら2点差がつくまで続く。'],
+  ['アニメ・マンガ', '『ドラえもん』の作者は？', ['藤子・F・不二雄', '手塚治虫', '赤塚不二夫', '石ノ森章太郎'], 'ふじこえふふじお', ['藤子F不二雄', '藤子不二雄'], 'ドラえもんは22世紀から来たネコ型ロボット。'],
+  ['アニメ・マンガ', '『鉄腕アトム』の作者は？', ['手塚治虫', '松本零士', '水木しげる', 'ちばてつや'], 'てづかおさむ', [], '「マンガの神様」と呼ばれる。'],
+  ['アニメ・マンガ', '『ONE PIECE』の主人公の名前は？', ['ルフィ', 'ゾロ', 'ナミ', 'サンジ'], 'るふぃ', ['モンキー・D・ルフィ'], 'ゴムゴムの実の能力者。'],
+  ['アニメ・マンガ', '『ゲゲゲの鬼太郎』の作者は？', ['水木しげる', '楳図かずお', '手塚治虫', '赤塚不二夫'], 'みずきしげる', [], '妖怪マンガの第一人者。'],
+  ['アニメ・マンガ', '『名探偵コナン』の江戸川コナンの正体は？', ['工藤新一', '毛利小五郎', '服部平次', '怪盗キッド'], 'くどうしんいち', ['新一'], '薬で体が小さくなった高校生探偵。'],
+  ['アニメ・マンガ', '『鬼滅の刃』の主人公は？', ['竈門炭治郎', '我妻善逸', '嘴平伊之助', '冨岡義勇'], 'かまどたんじろう', ['炭治郎'], '鬼になった妹・禰豆子を人間に戻すために戦う。'],
+  ['アニメ・マンガ', '『ドラゴンボール』の主人公は？', ['孫悟空', 'ベジータ', 'ピッコロ', 'クリリン'], 'そんごくう', ['悟空'], '作者は鳥山明。'],
+  ['アニメ・マンガ', '『サザエさん』でサザエさんの弟の名前は？', ['カツオ', 'タラオ', 'マスオ', 'ナミヘイ'], 'かつお', [], 'ワカメはサザエさんの妹。'],
+  ['ゲーム', 'マリオの弟の名前は？', ['ルイージ', 'ワリオ', 'ヨッシー', 'キノピオ'], 'るいーじ', [], '緑の帽子がトレードマーク。'],
+  ['ゲーム', '将棋で相手の玉を逃げられなくすることは？', ['詰み', '王手', '千日手', '持将棋'], 'つみ', ['詰'], '詰ませた側の勝ち。'],
+  ['ゲーム', 'ピカチュウのタイプは？', ['でんき', 'みず', 'ほのお', 'くさ'], 'でんき', ['電気'], 'ほっぺの電気袋から電気を出す。'],
+  ['ゲーム', 'オセロの石は白と何色？', ['黒', '赤', '青', '緑'], 'くろ', [], '日本で生まれたボードゲーム。'],
+  ['音楽', '「運命」の名で知られる交響曲第5番の作曲家は？', ['ベートーベン', 'モーツァルト', 'バッハ', 'ショパン'], 'べーとーべん', ['ベートーヴェン'], 'ドイツの作曲家。'],
+  ['音楽', '一般的なピアノの鍵盤の数は？', ['88鍵', '76鍵', '61鍵', '100鍵'], '88', ['88'], '白鍵52・黒鍵36。'],
+  ['音楽', '楽譜で「だんだん強く」を意味する言葉は？', ['クレッシェンド', 'デクレッシェンド', 'フォルテ', 'ピアノ'], 'くれっしぇんど', [], '記号は「＜」の形。'],
+  ['音楽', '日本の国歌は？', ['君が代', 'さくらさくら', 'ふるさと', '荒城の月'], 'きみがよ', [], '1999年に法律で国歌と定められた。'],
+  ['映画', '『千と千尋の神隠し』の監督は？', ['宮崎駿', '高畑勲', '細田守', '新海誠'], 'みやざきはやお', [], 'アカデミー賞長編アニメ映画賞を受賞。'],
+  ['映画', '映画『タイタニック』の監督は？', ['ジェームズ・キャメロン', 'スティーブン・スピルバーグ', 'ジョージ・ルーカス', 'クリストファー・ノーラン'], 'じぇーむずきゃめろん', ['キャメロン'], '1997年公開。'],
+  ['映画', '『スター・ウォーズ』のダース・ベイダーの正体は？', ['アナキン・スカイウォーカー', 'ルーク・スカイウォーカー', 'オビ＝ワン・ケノービ', 'ハン・ソロ'], 'あなきん', ['アナキン'], 'ルークの父親。'],
+  ['食べ物', '豆腐の主な原料は？', ['大豆', '小豆', '米', '小麦'], 'だいず', [], '豆乳をにがりで固めてつくる。'],
+  ['食べ物', '寿司の「トロ」は何という魚の部位？', ['マグロ', 'カツオ', 'サーモン', 'ブリ'], 'まぐろ', ['鮪'], '脂の多い腹の部分。'],
+  ['食べ物', 'カルボナーラはどこの国の料理？', ['イタリア', 'フランス', 'スペイン', 'ギリシャ'], 'いたりあ', [], '卵とチーズ、塩漬け豚肉で作るパスタ。'],
+  ['食べ物', '小麦粉を水で練ったときにできる、粘りのもとの成分は？', ['グルテン', 'ペクチン', 'コラーゲン', 'カゼイン'], 'ぐるてん', [], 'パンのふくらみに欠かせない。'],
+  ['食べ物', 'かんぴょうは何という植物の実から作られる？', ['ユウガオ', 'ヘチマ', 'カボチャ', 'キュウリ'], 'ゆうがお', ['夕顔'], '実を細長くむいて干したもの。'],
+  ['食べ物', '梅干しは何の実を漬けたもの？', ['梅', '桃', '杏', 'すもも'], 'うめ', [], '塩漬けにして天日で干す。'],
+  ['食べ物', '煎茶や玉露、抹茶のもとになる植物は？', ['チャノキ', 'クワ', 'ドクダミ', 'ミント'], 'ちゃのき', ['茶の木', 'チャ'], '育て方や加工の違いで種類が分かれる。'],
+  ['動物', '世界でいちばん大きい動物は？', ['シロナガスクジラ', 'アフリカゾウ', 'キリン', 'ジンベエザメ'], 'しろながすくじら', [], '体長は30mに達することもある。'],
+  ['動物', 'コアラの主食は？', ['ユーカリ', '竹', '松', 'バナナ'], 'ゆーかり', [], 'ユーカリの葉を食べる。'],
+  ['動物', '哺乳類なのに卵を産む、くちばしを持つ動物は？', ['カモノハシ', 'ハリネズミ', 'アルマジロ', 'ナマケモノ'], 'かものはし', [], 'オーストラリアに住む。'],
+  ['動物', 'タコの腕は何本？', ['8本', '10本', '6本', '12本'], '8', ['8'], 'イカは10本。'],
+  ['ことわざ・四字熟語', '「急がば〇〇」に入る言葉は？', ['回れ', '走れ', '休め', '止まれ'], 'まわれ', [], '急ぐときこそ確実な方法を選べという意味。'],
+  ['ことわざ・四字熟語', '「〇〇に小判」に入る動物は？', ['猫', '犬', '猿', '馬'], 'ねこ', ['ネコ'], '価値のわからない人に貴重なものを与えても無駄。'],
+  ['ことわざ・四字熟語', '「一石二鳥」とほぼ同じ意味の四字熟語は？', ['一挙両得', '一期一会', '一心不乱', '一刀両断'], 'いっきょりょうとく', [], '一つのことで二つの利益を得ること。'],
+  ['ことわざ・四字熟語', '「石の上にも〇年」の〇に入る数字は？', ['三', '一', '五', '十'], '3', ['3', 'さん'], 'がまん強く続ければ報われるという意味。'],
+  ['IT・プログラミング', 'Webページを記述するための言語は？', ['HTML', 'CSS', 'SQL', 'PDF'], 'html', [], 'HyperText Markup Language の略。'],
+  ['IT・プログラミング', '1バイトは何ビット？', ['8ビット', '4ビット', '16ビット', '10ビット'], '8', ['8'], '1ビットは0か1の情報。'],
+  ['IT・プログラミング', '「CPU」の日本語名は？', ['中央処理装置', '主記憶装置', '入力装置', '表示装置'], 'ちゅうおうしょりそうち', [], 'コンピューターの頭脳にあたる部品。'],
+  ['IT・プログラミング', 'URLの「www」は何の略？', ['World Wide Web', 'World Web Window', 'Wide World Web', 'Web Wide World'], 'worldwideweb', [], 'ティム・バーナーズ＝リーが考案した。'],
+  ['国語・漢字', '「海老」の読み方は？', ['えび', 'かいろう', 'うみおい', 'えろう'], 'えび', [], '腰が曲がった姿を老人に見立てた字。'],
+  ['国語・漢字', '「秋刀魚」の読み方は？', ['さんま', 'かつお', 'さわら', 'あゆ'], 'さんま', [], '秋が旬で、刀のような形の魚。'],
+  ['国語・漢字', '「馬」の画数は？', ['10画', '9画', '11画', '8画'], '10', ['10'], '下の4つの点も1画ずつ数える。'],
+  ['国語・漢字', '「紅葉」を「もみじ」以外で読むと？', ['こうよう', 'べによう', 'くれは', 'こうば'], 'こうよう', [], '秋に葉が赤や黄色に色づくこと。'],
+  ['算数・数学', '三角形の内角の和は何度？', ['180度', '360度', '90度', '270度'], '180', ['180'], '四角形なら360度。'],
+  ['算数・数学', '1から10までの整数をすべて足すと？', ['55', '45', '50', '60'], '55', ['55'], '(1+10)×10÷2で求められる。'],
+  ['算数・数学', 'いちばん小さい素数は？', ['2', '1', '3', '0'], '2', ['2'], '1は素数に含まない。'],
+  ['算数・数学', '円周率を小数第2位まで書くと？', ['3.14', '3.41', '3.12', '3.16'], '314', ['3.14'], '円周の長さ÷直径。'],
+  ['乗り物', '日本で最初に開業した新幹線は？', ['東海道新幹線', '山陽新幹線', '東北新幹線', '上越新幹線'], 'とうかいどうしんかんせん', ['東海道'], '1964年に東京〜新大阪で開業。'],
+  ['乗り物', '飛行機の操縦室を何という？', ['コックピット', 'キャビン', 'デッキ', 'ギャレー'], 'こっくぴっと', ['コクピット'], 'キャビンは客室のこと。'],
+  ['乗り物', '船の速さを表す単位は？', ['ノット', 'マイル', 'ヤード', 'フィート'], 'のっと', [], '1ノットは1時間に1海里進む速さ。']
+];
+function bankPick(st, used) {
+  const all = BANK.map((b, i) => ({ i, g: b[0] }));
+  const want = st.gs || [];
+  let pool = all.filter(x => want.includes(x.g));
+  if (pool.length < st.n) pool = pool.concat(shuffle(all.filter(x => !want.includes(x.g))).slice(0, st.n - pool.length));
+  // prefer questions not yet asked in this session
+  const fresh = shuffle(pool.filter(x => !used.has(x.i))), old = shuffle(pool.filter(x => used.has(x.i)));
+  const picked = fresh.concat(old).slice(0, st.n + 4);
+  picked.forEach(x => used.add(x.i));
+  const raw = picked.map(({ i }) => { const [, q, ch, reading, aliases, explain] = BANK[i]; return { q, choices: ch, correct: 0, answer: ch[0], reading, aliases, explain }; });
+  return validateQs(raw, st).slice(0, st.n);
+}
+
+// ---------- automatic question writing ----------
+function parseJsonLoose(text) {
+  const t = String(text || '').trim();
+  try { return JSON.parse(t); } catch {}
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (fence) { try { return JSON.parse(fence[1]); } catch {} }
+  const a = t.indexOf('['), b = t.lastIndexOf(']');
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
+  throw { code: 'invalid_json' };
+}
+const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
+async function geminiModels(key, signal) {
+  let r;
+  try { r = await fetch(GEMINI + '/models?pageSize=200', { headers: { 'x-goog-api-key': key }, signal }); } catch (e) { if (signal.aborted) throw e; throw { code: 'net' }; }
+  if (r.status === 400 || r.status === 401 || r.status === 403) throw { code: 'bad_key' };
+  if (!r.ok) throw { code: 'net' };
+  const j = await r.json();
+  const names = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => String(m.name).replace(/^models\//, ''));
+  const ver = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+  const flash = names.filter(n => /^gemini-[\d.]+-flash/.test(n) && !/(image|tts|live|audio|embedding|native)/.test(n));
+  // newest stable Flash first, then Flash-Lite, then previews
+  const rank = n => (/preview|exp/.test(n) ? 2 : 0) + (/lite/.test(n) ? 1 : 0);
+  return flash.sort((a, b) => rank(a) - rank(b) || ver(b) - ver(a) || a.length - b.length).slice(0, 4);
+}
+async function geminiWrite(key, prompt, signal) {
+  let models = [];
+  try { models = JSON.parse(store.get('rq-gmodels') || '[]'); } catch {}
+  if (!models.length) { models = await geminiModels(key, signal); store.set('rq-gmodels', JSON.stringify(models)); }
+  if (!models.length) throw { code: 'net' };
+  let last = { code: 'net' };
+  for (const m of models) {
+    let r;
+    try {
+      r = await fetch(`${GEMINI}/models/${encodeURIComponent(m)}:generateContent`, {
+        method: 'POST', signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 1 } })
+      });
+    } catch (e) { if (signal.aborted) throw e; last = { code: 'net' }; continue; }
+    if (r.status === 400 || r.status === 401 || r.status === 403) { const t = await r.text(); if (/API key|API_KEY/i.test(t)) throw { code: 'bad_key' }; last = { code: 'net' }; continue; }
+    if (r.status === 404) { store.set('rq-gmodels', ''); last = { code: 'net' }; continue; }
+    if (r.status === 429) { last = { code: 'quota' }; continue; }
+    if (!r.ok) { last = { code: 'net' }; continue; }
+    const j = await r.json();
+    const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+    if (text) return parseJsonLoose(text);
+    last = { code: 'invalid_json' };
+  }
+  throw last;
+}
+async function freeWrite(prompt, signal) {
+  const body = JSON.stringify({ model: 'openai', messages: [{ role: 'user', content: prompt }] });
+  const tries = [
+    async () => { const r = await fetch('https://text.pollinations.ai/openai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal }); if (!r.ok) throw { code: r.status === 429 ? 'quota' : 'net' }; const j = await r.json(); return j.choices?.[0]?.message?.content; },
+    async () => { const r = await fetch('https://text.pollinations.ai/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal }); if (!r.ok) throw { code: r.status === 429 ? 'quota' : 'net' }; return r.text(); }
+  ];
+  let last = { code: 'net' };
+  for (const t of tries) {
+    try { const text = await t(); if (text) return parseJsonLoose(text); } catch (e) { if (signal.aborted) throw e; last = e?.code ? e : { code: 'net' }; }
+  }
+  throw last;
+}
+
+// ---------- realtime connection (PeerJS: browsers talk directly, the host relays) ----------
+const PEER_PREFIX = 'asahigit-online-quiz-v1-';
+const hasPeer = () => typeof window.Peer === 'function';
+function netPill() {
+  const p = $('#netPill');
+  if (!hasPeer()) { p.className = 'pill solo'; p.textContent = '通信を読み込めません'; return; }
+  p.className = 'pill live'; p.textContent = S.room ? 'オンライン対戦中' : 'オンライン';
+}
+function openPeer(id) {
+  return new Promise((res, rej) => {
+    const peer = id ? new Peer(id, { debug: 0 }) : new Peer({ debug: 0 });
+    const t = setTimeout(() => { peer.destroy(); rej({ type: 'timeout' }); }, 15000);
+    peer.once('open', () => { clearTimeout(t); res(peer); });
+    peer.once('error', e => { clearTimeout(t); peer.destroy(); rej(e); });
+  });
+}
+// a player may only describe themself: name, room code, answer, buzz
+function cleanPlayerPres(p) {
+  if (!p || typeof p !== 'object') return {};
+  const o = { n: clean(p.n, 12), c: clean(p.c, 4), r: 'p' };
+  if (p.a && typeof p.a === 'object') o.a = { g: clean(p.a.g, 8), qi: Number(p.a.qi) | 0, s: Number(p.a.s) | 0, v: typeof p.a.v === 'number' ? p.a.v | 0 : clean(p.a.v, 40), ms: Number(p.a.ms) || 0 };
+  if (p.b && typeof p.b === 'object') o.b = { g: clean(p.b.g, 8), qi: Number(p.b.qi) | 0, s: Number(p.b.s) | 0, ms: Number(p.b.ms) || 0 };
+  return o;
+}
+function makeRoom(myId, sendAll) {
+  const pres = new Map([[myId, {}]]);
+  const ls = new Set();
+  let snap = [];
+  const rebuild = () => { snap = [...pres].map(([id, p]) => ({ peer: id, sameTab: id === myId, isMe: id === myId, kind: 'viewer', presence: p })); };
+  const fire = () => { rebuild(); queueMicrotask(() => ls.forEach(f => f({ peers: snap }))); };
+  rebuild();
+  return {
+    pres, fire,
+    api: {
+      presence(patch) {
+        const p = { ...pres.get(myId) };
+        for (const [k, v] of Object.entries(patch)) v === null ? delete p[k] : p[k] = v;
+        pres.set(myId, p); sendAll(p); fire(); return Promise.resolve();
+      },
+      peers: () => snap,
+      onPeers(f) { ls.add(f); queueMicrotask(() => f({ peers: snap })); return () => ls.delete(f); }
+    }
+  };
+}
+async function hostRoom(code) {
+  const peer = await openPeer(PEER_PREFIX + code);
+  const conns = new Map();
+  const send = (c, m) => { try { if (c.open) c.send(m); } catch {} };
+  const bcast = m => conns.forEach(c => send(c, m));
+  const R = makeRoom(peer.id, p => bcast({ t: 'u', id: peer.id, p }));
+  peer.on('connection', c => {
+    c.on('open', () => { conns.set(c.peer, c); send(c, { t: 'all', peers: [...R.pres] }); });
+    c.on('data', m => {
+      if (!m || m.t !== 'p') return;
+      const p = cleanPlayerPres(m.p);
+      R.pres.set(c.peer, p); bcast({ t: 'u', id: c.peer, p }); R.fire();
+    });
+    const drop = () => { if (!conns.has(c.peer)) return; conns.delete(c.peer); R.pres.delete(c.peer); bcast({ t: 'l', id: c.peer }); R.fire(); };
+    c.on('close', drop); c.on('error', drop);
+  });
+  // losing the signalling server does not drop players already connected; reconnect so new players can join
+  peer.on('disconnected', () => { setTimeout(() => { try { if (!peer.destroyed) peer.reconnect(); } catch {} }, 1500); });
+  peer.on('error', e => console.warn('peer', e.type));
+  return { ...R.api, leave() { bcast({ t: 'bye' }); setTimeout(() => peer.destroy(), 300); return Promise.resolve(); } };
+}
+async function clientRoom(code) {
+  const peer = await openPeer();
+  const conn = await new Promise((res, rej) => {
+    const c = peer.connect(PEER_PREFIX + code, { reliable: true });
+    const t = setTimeout(() => { peer.destroy(); rej({ type: 'peer-unavailable' }); }, 12000);
+    peer.on('error', e => { if (e.type === 'peer-unavailable') { clearTimeout(t); peer.destroy(); rej(e); } });
+    c.on('open', () => { clearTimeout(t); res(c); });
+  });
+  const R = makeRoom(peer.id, p => { try { if (conn.open) conn.send({ t: 'p', p }); } catch {} });
+  const gone = () => { for (const id of [...R.pres.keys()]) if (id !== peer.id) R.pres.delete(id); R.fire(); };
+  conn.on('data', m => {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'all') { for (const [id, p] of m.peers || []) if (id !== peer.id) R.pres.set(id, p); }
+    else if (m.t === 'u') { if (m.id !== peer.id) R.pres.set(m.id, m.p); }
+    else if (m.t === 'l') R.pres.delete(m.id);
+    else if (m.t === 'bye') { gone(); return; }
+    R.fire();
+  });
+  conn.on('close', gone);
+  return { ...R.api, leave() { try { conn.close(); } catch {} setTimeout(() => peer.destroy(), 300); return Promise.resolve(); } };
+}
+
+// ---------- session state ----------
+const S = { name: store.get('hq-name'), code: '', role: null, room: null, unsub: null, myPres: {}, myPeer: 'me', joinedAt: 0, hostSeenAt: 0, everHost: false, busy: false };
+const C = { phaseKey: '', qKey: '', recvAt: 0, shown: 0, lastT: 0, myA: '', myB: -1, pick: [], zoneKey: '' };
+
+function setPres(patch) {
+  for (const [k, v] of Object.entries(patch)) v === null ? delete S.myPres[k] : S.myPres[k] = v;
+  S.room?.presence(patch).catch(e => console.warn('presence', e));
+}
+function roomPeers() {
+  const list = S.room ? S.room.peers() : [];
+  const out = [];
+  for (const p of list) {
+    if (p.sameTab) { S.myPeer = p.peer; continue; }
+    if (p.kind !== 'viewer' || p.presence?.c !== S.code || !p.presence?.n) continue;
+    out.push({ peer: p.peer, pres: p.presence, me: false });
+  }
+  out.push({ peer: S.myPeer, pres: S.myPres, me: true });
+  return out;
+}
+function players() {
+  return roomPeers().filter(p => p.pres.n && (p.pres.r === 'p' || (p.pres.r === 'h' && p.pres.hp)));
+}
+function hostPeer() { return roomPeers().find(p => !p.me && p.pres.r === 'h' && p.pres.g); }
+function curG() { return S.role === 'host' ? S.myPres.g : hostPeer()?.pres.g; }
+function nameOf(peer) {
+  const p = roomPeers().find(x => x.peer === peer);
+  return p ? clean(p.pres.n, 12) || '名無し' : '退出した人';
+}
+const iPlay = g => S.role === 'player' || !!g?.st?.hp;
+const qk = g => g.gid + '|' + g.qi;
+
+const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+async function enterRoom(code, role) {
+  if (S.busy) return;
+  if (!hasPeer()) { toast('通信の部品を読み込めませんでした。ページを再読み込みしてください'); return; }
+  S.busy = true; toast(role === 'host' ? '部屋を準備しています…' : '部屋に接続しています…');
+  let room = null;
+  try {
+    if (role === 'host') {
+      for (let i = 0; i < 4 && !room; i++) {
+        try { room = await hostRoom(code); } catch (e) { if (e?.type !== 'unavailable-id') throw e; code = rid(4, CODE_ABC); }
+      }
+      if (!room) throw { type: 'unavailable-id' };
+    } else room = await clientRoom(code);
+  } catch (e) {
+    S.busy = false;
+    toast(e?.type === 'peer-unavailable' ? 'その部屋コードの部屋が見つかりません' : '接続できませんでした。ネットワークを確かめて、もう一度試してください');
+    return;
+  }
+  S.busy = false; $('#toast').hidden = true;
+  S.room = room; S.code = code; S.role = role; S.joinedAt = Date.now(); S.hostSeenAt = 0; S.everHost = false;
+  S.myPres = {};
+  setPres({ n: S.name, c: code, r: role === 'host' ? 'h' : 'p', ...(role === 'host' ? { hp: H.st.hp } : {}) });
+  S.unsub = room.onPeers(() => { if (S.role === 'host') hostEval(); render(); });
+  const pill = $('#roomPill'); pill.hidden = false; pill.innerHTML = '部屋 <b>' + esc(code) + '</b>';
+  netPill();
+  if (role === 'host') { H.phase = 'lobby'; hostPublish(); }
+  render();
+}
+async function leaveRoom() {
+  hostStop();
+  S.unsub?.(); S.unsub = null;
+  const r = S.room; S.room = null;
+  try { await r?.leave(); } catch {}
+  S.role = null; S.code = ''; S.myPres = {};
+  $('#roomPill').hidden = true; netPill();
+  main.dataset.screen = ''; render();
+}
+window.addEventListener('pagehide', () => { try { S.room?.leave(); } catch {} });
+
+// ---------- host engine ----------
+const H = {
+  st: { m: 'choice', r: 'all', n: 10, gs: DEFAULT_GENRES.slice(), ex: '', genre: DEFAULT_GENRES.join('・'), d: 1, hp: true },
+  qs: [], gid: '', qi: 0, seq: 0, phase: 'lobby', msg: '', preview: false,
+  scores: new Map(), answers: new Map(), locked: new Set(), buzzer: null,
+  dur: 0, qRemain: 0, qStart: 0, rv: null, timer: 0, buzzWait: 0, ctl: null, used: new Set(),
+  ai: { src: store.get('rq-gkey') ? 'gemini' : 'free', key: store.get('rq-gkey') }
+};
+function buildG() {
+  const g = { s: H.seq, ph: H.phase, gid: H.gid, st: H.st, qi: H.qi, qn: H.qs.length, msg: H.msg };
+  if (['q', 'ans', 'rv'].includes(H.phase)) {
+    const q = H.qs[H.qi];
+    g.q = { t: q.q };
+    if (H.st.m === 'choice') g.q.ch = q.choices;
+    if (H.st.m === 'assist') g.q.as = q.assist;
+    g.dur = H.dur; g.bz = H.buzzer; g.lk = [...H.locked];
+  }
+  if (H.phase === 'rv') g.rv = H.rv;
+  g.sc = [...H.scores];
+  return g;
+}
+function hostPublish() {
+  H.seq++;
+  const g = buildG();
+  // presence must stay under 4 KiB; shed the least important text first
+  const fits = () => bytes({ ...S.myPres, g }) < 3900;
+  if (!fits() && g.rv) g.rv.ex = '';
+  if (!fits() && g.rv) g.rv.res = g.rv.res.map(r => [r[0], r[1], r[2], '']);
+  if (!fits() && g.rv) g.rv.res = [];
+  setPres({ g });
+  render();
+}
+function hostStop() { clearTimeout(H.timer); clearTimeout(H.buzzWait); H.ctl?.abort(); H.ctl = null; H.preview = false; }
+function addScore(peer, pts) { H.scores.set(peer, (H.scores.get(peer) || 0) + pts); }
+
+async function hostStart() {
+  hostStop();
+  H.gid = rid(6); H.phase = 'loading'; H.msg = '問題を作成中…'; H.qs = []; H.scores = new Map();
+  hostPublish();
+  const ctl = H.ctl = new AbortController();
+  const t0 = Date.now();
+  const tick = setInterval(() => { const el = $('#made'); if (el) el.textContent = Math.round((Date.now() - t0) / 1000) + ' 秒経過'; }, 500);
+  let qs = [], note = '';
+  try {
+    if (H.ai.src !== 'bank') {
+      const prompt = buildPrompt(H.st);
+      const raw = H.ai.src === 'gemini' ? await geminiWrite(H.ai.key, prompt, ctl.signal) : await freeWrite(prompt, ctl.signal);
+      qs = validateQs(raw, H.st).slice(0, H.st.n);
+      if (qs.length < Math.min(3, H.st.n)) { qs = []; throw { code: 'too_few' }; }
+    }
+  } catch (e) {
+    if (ctl.signal.aborted) { clearInterval(tick); H.ctl = null; if (S.role === 'host') { H.phase = 'lobby'; H.msg = ''; hostPublish(); } return; }
+    note = genErrText(e);
+  }
+  clearInterval(tick);
+  H.ctl = null;
+  if (S.role !== 'host') return;
+  if (!qs.length) {
+    qs = bankPick(H.st, H.used);
+    if (note) toast(note + ' 内蔵の問題で出題します。');
+  }
+  H.qs = qs;
+  for (const p of players()) H.scores.set(p.peer, 0);
+  if (!H.st.hp) { H.preview = true; H.msg = '司会者が問題を確認しています…'; hostPublish(); }
+  else hostBeginQ(0);
+}
+function hostBeginQ(i) {
+  clearTimeout(H.timer); clearTimeout(H.buzzWait);
+  H.qi = i; H.answers = new Map(); H.locked = new Set(); H.buzzer = null; H.phase = 'q';
+  const q = H.qs[i];
+  H.dur = H.st.r === 'all' ? MODES[H.st.m].all : Math.round([...q.q].length / CPS * 1000) + 6000;
+  H.qRemain = H.dur; H.qStart = Date.now();
+  H.timer = setTimeout(hostReveal, H.dur + 400);
+  hostPublish();
+  beep('start');
+}
+function hostEval() {
+  if (S.role !== 'host' || !['q', 'ans'].includes(H.phase)) return;
+  const ps = players(); const q = H.qs[H.qi];
+  if (H.phase === 'q' && H.st.r === 'all') {
+    for (const p of ps) {
+      const a = p.pres.a;
+      if (a && a.g === H.gid && a.qi === H.qi && !H.answers.has(p.peer)) {
+        const v = typeof a.v === 'number' ? a.v : clean(a.v, 40);
+        const ok = judge(q, v);
+        const ms = Math.min(Math.max(Number(a.ms) || H.dur, 0), H.dur);
+        H.answers.set(p.peer, { ok, v, pts: ok ? 100 + Math.round(100 * (1 - ms / H.dur)) : 0 });
+      }
+    }
+    if (ps.length && ps.every(p => H.answers.has(p.peer))) { clearTimeout(H.timer); H.timer = setTimeout(hostReveal, 700); }
+    return;
+  }
+  if (H.phase === 'q' && H.st.r === 'buzz' && !H.buzzer && !H.buzzWait) {
+    const pressed = ps.some(p => { const b = p.pres.b; return b && b.g === H.gid && b.s === H.seq && !H.locked.has(p.peer); });
+    // short grace window so near-simultaneous presses are ranked by reading position, not network luck
+    if (pressed) H.buzzWait = setTimeout(hostPickBuzzer, 180);
+    return;
+  }
+  if (H.phase === 'ans') {
+    const p = ps.find(x => x.peer === H.buzzer);
+    if (!p) { hostBuzzResult(false, ''); return; }
+    const a = p.pres.a;
+    if (a && a.g === H.gid && a.qi === H.qi && a.s === H.seq) hostBuzzResult(judge(q, typeof a.v === 'number' ? a.v : clean(a.v, 40)), a.v);
+  }
+}
+function hostPickBuzzer() {
+  H.buzzWait = 0;
+  if (H.phase !== 'q') return;
+  const cands = players().filter(p => { const b = p.pres.b; return b && b.g === H.gid && b.s === H.seq && !H.locked.has(p.peer); })
+    .sort((x, y) => (Number(x.pres.b.ms) || 0) - (Number(y.pres.b.ms) || 0));
+  if (!cands.length) return;
+  clearTimeout(H.timer);
+  H.buzzer = cands[0].peer;
+  H.qRemain -= Date.now() - H.qStart;
+  H.phase = 'ans'; H.dur = MODES[H.st.m].buzz;
+  H.timer = setTimeout(() => hostBuzzResult(false, ''), H.dur + 500);
+  hostPublish();
+  hostEval();
+}
+function hostBuzzResult(ok, v) {
+  if (H.phase !== 'ans') return;
+  clearTimeout(H.timer);
+  const peer = H.buzzer;
+  const q = H.qs[H.qi];
+  if (ok) { addScore(peer, 100); H.answers.set(peer, { ok: true, pts: 100, v }); hostReveal(); return; }
+  addScore(peer, -50); H.answers.set(peer, { ok: false, pts: -50, v });
+  H.locked.add(peer); H.buzzer = null;
+  const ps = players();
+  if (ps.every(p => H.locked.has(p.peer)) || H.qRemain <= 500) { hostReveal(); return; }
+  H.phase = 'q'; H.dur = Math.max(4000, H.qRemain); H.qRemain = H.dur; H.qStart = Date.now();
+  H.timer = setTimeout(hostReveal, H.dur + 400);
+  hostPublish();
+}
+function hostReveal() {
+  clearTimeout(H.timer); clearTimeout(H.buzzWait); H.buzzWait = 0;
+  if (!['q', 'ans'].includes(H.phase)) return;
+  const q = H.qs[H.qi];
+  if (H.st.r === 'all') for (const [peer, r] of H.answers) addScore(peer, r.pts);
+  for (const p of players()) if (!H.scores.has(p.peer)) H.scores.set(p.peer, 0);
+  H.rv = {
+    ans: q.answer, ci: q.correct, ex: q.explain,
+    res: [...H.answers].map(([peer, r]) => [peer, r.ok ? 1 : 0, r.pts, typeof r.v === 'number' ? (q.choices[r.v] || '') : clean(r.v, 20)])
+  };
+  H.phase = 'rv'; H.dur = REVEAL_MS;
+  H.timer = setTimeout(hostNext, REVEAL_MS);
+  hostPublish();
+}
+function hostNext() {
+  clearTimeout(H.timer);
+  if (H.qi + 1 < H.qs.length) hostBeginQ(H.qi + 1);
+  else { H.phase = 'end'; H.dur = 0; hostPublish(); }
+}
+function hostToLobby() { hostStop(); H.phase = 'lobby'; H.msg = ''; H.qs = []; H.scores = new Map(); hostPublish(); }
+function hostSetting(patch) {
+  Object.assign(H.st, patch);
+  if ('hp' in patch) setPres({ hp: H.st.hp });
+  if (H.phase === 'lobby') hostPublish();
+}
+
+// ---------- player actions ----------
+function submit(v) {
+  const g = curG(); if (!g || !g.q) return;
+  if (C.myA === qk(g)) return;
+  C.myA = qk(g);
+  const ms = Date.now() - C.recvAt;
+  setPres({ a: { g: g.gid, qi: g.qi, s: g.s, v: typeof v === 'number' ? v : clean(v, 40), ms } });
+  if (S.role === 'host') hostEval();
+  renderZone(g, true);
+}
+function buzz() {
+  const g = curG();
+  if (!g || g.ph !== 'q' || g.st.r !== 'buzz' || !iPlay(g)) return;
+  if ((g.lk || []).includes(S.myPeer) || C.myB === g.s) return;
+  C.myB = g.s;
+  beep('buzz');
+  setPres({ b: { g: g.gid, qi: g.qi, s: g.s, ms: Math.round(C.shown / CPS * 1000) } });
+  if (S.role === 'host') hostEval();
+  renderZone(g, true);
+}
+
+// ---------- rendering ----------
+function ensure(name, html, bind) {
+  if (main.dataset.screen === name) return false;
+  main.dataset.screen = name; main.innerHTML = html; bind?.(); return true;
+}
+function render() {
+  if (!S.room) return renderHome();
+  if (S.role === 'host' && H.preview) return renderPreview();
+  const g = curG();
+  if (S.role === 'player') {
+    if (g) { S.hostSeenAt = Date.now(); S.everHost = true; }
+  }
+  if (!g || g.ph === 'lobby') return renderLobby(g);
+  if (g.ph === 'loading') return renderLoading(g);
+  if (g.ph === 'end') return renderEnd(g);
+  renderGame(g);
+}
+
+function renderHome() {
+  ensure('home', `
+  <section class="home">
+    <div>
+      <h1><span>早押し</span>クイズ<br>対決</h1>
+      <p class="lead">ジャンルと難易度を決めると、その場で問題と答えが用意されます。部屋コードを友だちに伝えれば、同じ問題でリアルタイムに勝負できます。</p>
+      <div class="modes"><span>4択</span><span>自由入力</span><span>アシスト入力</span><span>一斉回答</span><span>早押し</span></div>
+    </div>
+    <form class="card" id="homeForm" autocomplete="off">
+      <label class="f">ニックネーム<input type="text" id="nm" maxlength="12" placeholder="例: クイズ王" value="${esc(S.name)}"></label>
+      <button class="btn primary" type="button" id="create">部屋をつくる</button>
+      <div class="or">または</div>
+      <div class="row">
+        <label class="f">部屋コード<input type="text" id="codein" maxlength="4" placeholder="ABCD"></label>
+        <button class="btn" type="submit" id="join">参加する</button>
+      </div>
+      <p id="homeStatus" class="muted" style="margin:0;font-size:13px"></p>
+    </form>
+  </section>`, () => {
+    const nm = $('#nm');
+    const getName = () => { const n = clean(nm.value, 12); if (!n) { toast('ニックネームを入れてください'); nm.focus(); return null; } S.name = n; store.set('hq-name', n); return n; };
+    $('#create').onclick = async () => {
+      if (!getName()) return;
+      beep('tick');
+      await enterRoom(rid(4, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'), 'host');
+    };
+    $('#homeForm').onsubmit = async e => {
+      e.preventDefault();
+      if (!getName()) return;
+      const code = clean($('#codein').value, 4).toUpperCase();
+      if (!/^[A-Z0-9]{4}$/.test(code)) { toast('4文字の部屋コードを入れてください'); return; }
+      await enterRoom(code, 'player');
+    };
+    renderHomeStatus();
+  });
+}
+function renderHomeStatus() {
+  const el = $('#homeStatus'); if (!el) return;
+  el.textContent = hasPeer()
+    ? '部屋をつくると4文字のコードが出ます。参加する人はこのページを開いてコードを入力します。ひとりで部屋をつくれば練習もできます。'
+    : '通信の部品を読み込めませんでした。ネットワークを確かめてページを再読み込みしてください。';
+}
+
+function settingsSummary(st) {
+  return `<dl class="summary">
+    <dt>ジャンル</dt><dd>${esc(st.genre)}</dd>
+    <dt>難易度</dt><dd>${esc((DIFFS[st.d] || DIFFS[1])[0])}</dd>
+    <dt>解答方法</dt><dd>${esc(MODES[st.m]?.label)}</dd>
+    <dt>ルール</dt><dd>${esc(RULES[st.r]?.label)}</dd>
+    <dt>問題数</dt><dd>${esc(st.n)} 問</dd>
+  </dl>`;
+}
+function renderLobby(g) {
+  const host = S.role === 'host';
+  const built = ensure('lobby-' + S.role, `
+  <section class="lobby">
+    <div class="card">
+      <div class="code-big"><span class="muted">部屋コード</span><span class="c">${esc(S.code)}</span>
+        <button class="btn small" id="copyCode" type="button">コピー</button></div>
+      ${host ? `<div class="set-grid">
+        <div class="f">ジャンル（いくつでも選べます・選んだジャンルから混ぜて出題）
+          <div class="chips" id="genreChips">${GENRES.map(x => `<button type="button" data-g="${esc(x)}" aria-pressed="${H.st.gs.includes(x)}">${esc(x)}</button>`).join('')}</div>
+          <div class="chips"><button type="button" id="gAll">すべて選ぶ</button><button type="button" id="gNone">すべて外す</button><button type="button" id="gDef">初期ジャンルに戻す</button></div>
+        </div>
+        <label class="f">ほかのジャンルを追加（自由入力）<input type="text" id="genre" maxlength="30" placeholder="例: 鉄道 / ポケモン / 江戸時代の文化" value="${esc(H.st.ex)}"></label>
+        <div class="f">難易度<div class="seg" id="diff">${DIFFS.map((d, i) => `<button type="button" data-v="${i}" aria-pressed="${i === H.st.d}">${esc(d[0])}</button>`).join('')}</div></div>
+        <div class="f">解答方法<div class="seg" id="mode">${Object.entries(MODES).map(([k, m]) => `<button type="button" data-v="${k}" aria-pressed="${k === H.st.m}">${esc(m.label)}<small>${esc(m.note)}</small></button>`).join('')}</div></div>
+        <div class="f">ルール<div class="seg" id="rule">${Object.entries(RULES).map(([k, r]) => `<button type="button" data-v="${k}" aria-pressed="${k === H.st.r}">${esc(r.label)}<small>${esc(r.note)}</small></button>`).join('')}</div></div>
+        <div class="f">問題数<div class="seg" id="count">${COUNTS.map(n => `<button type="button" data-v="${n}" aria-pressed="${n === H.st.n}">${n}問</button>`).join('')}</div></div>
+        <div class="f">問題の作り方<div class="seg" id="src">${[['gemini', 'Gemini で自動作成', 'おすすめ・無料キーが必要'], ['free', 'キー不要で自動作成', '混んでいると失敗しやすい'], ['bank', '内蔵の問題', `すぐ遊べる・${BANK.length}問`]].map(([k, l, n]) => `<button type="button" data-v="${k}" aria-pressed="${k === H.ai.src}">${l}<small>${n}</small></button>`).join('')}</div></div>
+        <div id="keyBox" class="f" ${H.ai.src === 'gemini' ? '' : 'hidden'}>Gemini のAPIキー
+          <input type="password" id="gkey" autocomplete="off" placeholder="AIza…" value="${esc(H.ai.key)}">
+          <span class="muted" style="font-weight:400">無料で取得できます: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--amber)">Google AI Studio でキーを作る</a>。キーはこのブラウザにだけ保存され、参加者には送られません。</span>
+        </div>
+        <p class="muted" style="margin:0;font-size:13px">自動作成がうまくいかなかったときは、内蔵の問題で出題します。</p>
+        <label class="check"><input type="checkbox" id="hp" ${H.st.hp ? 'checked' : ''}> 自分も解答する（外すと司会者として問題を確認・選別できます）</label>
+        <div class="row"><button class="btn primary" id="start" type="button">問題を作って開始</button></div>
+      </div>` : `<div id="sumBox"></div><p class="muted" id="waitMsg" style="margin:0">ホストが開始するのを待っています…</p>`}
+    </div>
+    <div class="card">
+      <div class="f">参加者</div>
+      <ul class="plist" id="plist"></ul>
+      <button class="btn small" id="leave" type="button">部屋を出る</button>
+    </div>
+  </section>`, () => {
+    $('#copyCode').onclick = () => navigator.clipboard?.writeText(S.code).then(() => toast('コピーしました'), () => toast('部屋コード: ' + S.code));
+    $('#leave').onclick = leaveRoom;
+    if (!host) return;
+    const g = $('#genre');
+    const setGs = gs => { const ex = H.st.ex; hostSetting({ gs, genre: genreText({ gs, ex }) }); markChips(); };
+    g.oninput = () => { const ex = clean(g.value, 30); hostSetting({ ex, genre: genreText({ gs: H.st.gs, ex }) }); };
+    $('#genreChips').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      const x = b.dataset.g;
+      setGs(H.st.gs.includes(x) ? H.st.gs.filter(y => y !== x) : GENRES.filter(y => y === x || H.st.gs.includes(y)));
+    };
+    $('#gAll').onclick = () => setGs(GENRES.slice());
+    $('#gNone').onclick = () => setGs([]);
+    $('#gDef').onclick = () => setGs(DEFAULT_GENRES.slice());
+    const seg = (id, key, conv) => { $(id).onclick = e => { const b = e.target.closest('button'); if (!b) return; hostSetting({ [key]: conv(b.dataset.v) }); [...$(id).children].forEach(x => x.setAttribute('aria-pressed', x === b)); }; };
+    seg('#diff', 'd', Number); seg('#mode', 'm', String); seg('#rule', 'r', String); seg('#count', 'n', Number);
+    $('#hp').onchange = e => hostSetting({ hp: e.target.checked });
+    $('#src').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      H.ai.src = b.dataset.v;
+      [...$('#src').children].forEach(x => x.setAttribute('aria-pressed', x === b));
+      $('#keyBox').hidden = H.ai.src !== 'gemini';
+    };
+    $('#gkey').oninput = e => { H.ai.key = e.target.value.trim(); store.set('rq-gkey', H.ai.key); store.set('rq-gmodels', ''); };
+    $('#start').onclick = () => {
+      if (!H.st.genre) { toast('ジャンルを1つ以上選ぶか入力してください'); return; }
+      if (H.ai.src === 'gemini' && !H.ai.key) { toast('Gemini のAPIキーを入れるか、ほかの作り方を選んでください'); $('#gkey').focus(); return; }
+      beep('tick'); hostStart();
+    };
+  });
+  function markChips() { [...$('#genreChips').children].forEach(x => x.setAttribute('aria-pressed', H.st.gs.includes(x.dataset.g))); }
+  // live parts
+  const ps = roomPeers().filter(p => p.pres.n);
+  $('#plist').innerHTML = ps.map(p => `<li>${esc(clean(p.pres.n, 12))} ${p.pres.r === 'h' ? '<span class="tag">HOST</span>' : ''}${p.me ? '<span class="tag you">あなた</span>' : ''}${p.pres.r === 'h' && !p.pres.hp ? '<span class="muted" style="font-size:12px">司会</span>' : ''}</li>`).join('');
+  if (!host) {
+    $('#sumBox').innerHTML = g ? settingsSummary(g.st) : '';
+    const w = $('#waitMsg');
+    if (g) w.textContent = g.msg || 'ホストが開始するのを待っています…';
+    else if (S.everHost) w.innerHTML = '<span class="err">ホストが部屋を出ました。</span>';
+    else if (Date.now() - S.joinedAt > 6000) w.innerHTML = '<span class="err">この部屋コードのホストが見つかりません。</span> コードを確かめてください。';
+    else w.textContent = 'ホストを探しています…';
+  }
+}
+
+function renderLoading(g) {
+  ensure('loading', `<section class="center"><div class="spinner"></div><div class="big" id="ldMsg"></div>
+    <div class="muted" id="made"></div><div id="ldSum"></div>
+    ${S.role === 'host' ? '<button class="btn small" id="cancelGen" type="button">中止する</button>' : ''}</section>`, () => {
+    const c = $('#cancelGen'); if (c) c.onclick = () => { H.ctl?.abort(); };
+  });
+  $('#ldMsg').textContent = g.msg || '問題を作成中…';
+  $('#ldSum').innerHTML = `<p class="muted" style="margin:0">「${esc(g.st.genre)}」${esc((DIFFS[g.st.d] || DIFFS[1])[0])}・${esc(MODES[g.st.m]?.label)}・${esc(RULES[g.st.r]?.label)}</p>`;
+}
+
+function renderPreview() {
+  ensure('preview', `<section class="card">
+    <div class="big">問題を確認</div>
+    <p class="muted" style="margin:0">出題しない問題はチェックを外してください。参加者には答えは見えていません。</p>
+    <ul class="prev" id="prevList">${H.qs.map((q, i) => `<li><input type="checkbox" data-i="${i}" checked aria-label="第${i + 1}問を出題する"><div><div>${esc(q.q)}</div><div class="a">答え: ${esc(q.answer)}${q.target && H.st.m === 'assist' ? `（${esc(q.target)}）` : ''}</div><div class="muted" style="font-size:13px">${esc(q.explain)}</div></div></li>`).join('')}</ul>
+    <div class="row" style="flex-wrap:wrap"><button class="btn primary" id="goPrev" type="button">この内容で開始</button><button class="btn" id="redo" type="button">作り直す</button><button class="btn" id="backLobby" type="button">設定に戻る</button></div>
+  </section>`, () => {
+    $('#prevList').onchange = e => { const li = e.target.closest('li'); li?.classList.toggle('off', !e.target.checked); };
+    $('#goPrev').onclick = () => {
+      const keep = [...main.querySelectorAll('#prevList input')].filter(x => x.checked).map(x => H.qs[+x.dataset.i]);
+      if (!keep.length) { toast('1問以上選んでください'); return; }
+      H.qs = keep; H.preview = false; H.msg = ''; main.dataset.screen = ''; hostBeginQ(0);
+    };
+    $('#redo').onclick = () => { H.preview = false; main.dataset.screen = ''; hostStart(); };
+    $('#backLobby').onclick = () => { H.preview = false; main.dataset.screen = ''; hostToLobby(); };
+  });
+}
+
+function scoreRows(g) {
+  const ps = players();
+  const sc = new Map(g.sc || []);
+  const ids = new Set([...ps.map(p => p.peer), ...sc.keys()]);
+  return [...ids].map(id => ({ id, name: nameOf(id), pts: sc.get(id) || 0, here: ps.some(p => p.peer === id), me: id === S.myPeer }))
+    .filter(r => r.here || r.pts).sort((a, b) => b.pts - a.pts);
+}
+function renderBoard(g) {
+  const list = $('#scores'); if (!list) return;
+  const res = new Map((g.rv?.res || []).map(r => [r[0], r]));
+  const ps = new Map(players().map(p => [p.peer, p]));
+  list.innerHTML = scoreRows(g).map((r, i) => {
+    let st = '';
+    const p = ps.get(r.id);
+    if (g.ph === 'q' && g.st.r === 'all' && p) { const a = p.pres.a; st = a && a.g === g.gid && a.qi === g.qi ? '<span class="st ans">回答済み</span>' : '<span class="st">考え中…</span>'; }
+    if ((g.ph === 'q' || g.ph === 'ans') && g.st.r === 'buzz') {
+      if (g.bz === r.id) st = '<span class="st ans">解答中！</span>';
+      else if ((g.lk || []).includes(r.id)) st = '<span class="st x">お手つき</span>';
+    }
+    if (g.ph === 'rv') { const x = res.get(r.id); st = x ? `<span class="st ${x[1] ? 'o' : 'x'}">${x[1] ? '正解' : '不正解'} ${x[2] > 0 ? '+' : ''}${x[2]}${x[3] ? '　' + esc(x[3]) : ''}</span>` : '<span class="st">無回答</span>'; }
+    return `<li class="${r.me ? 'me' : ''}"><span class="rk">${i + 1}</span><span class="nm">${esc(r.name)}${r.here ? '' : '（退出）'}${st}</span><span class="pt">${r.pts}</span></li>`;
+  }).join('');
+}
+
+function renderGame(g) {
+  ensure('game', `<section class="game">
+    <div class="stage">
+      <div class="qhead"><span class="qnum" id="qnum"></span><span class="pill" id="qinfo"></span><div style="flex:1"></div><span class="tsec" id="tsec"></span></div>
+      <div class="timer" id="timer"><i id="tbar"></i></div>
+      <div class="qcard" id="qcard"><p id="qtext"></p></div>
+      <div class="zone" id="zone"></div>
+      <div class="hostbar" id="hostbar" hidden></div>
+    </div>
+    <aside class="board"><h3>SCORE</h3><ol class="scores" id="scores"></ol>
+      <button class="btn small" id="leaveG" type="button">部屋を出る</button></aside>
+  </section>`, () => { $('#leaveG').onclick = leaveRoom; });
+
+  const pk = g.gid + '|' + g.s;
+  if (pk !== C.phaseKey) {
+    C.phaseKey = pk; C.recvAt = Date.now();
+    if (qk(g) !== C.qKey) {
+      C.qKey = qk(g); C.shown = 0; C.pick = []; C.myA = ''; C.myB = -1;
+      const card = $('#qcard'); card.classList.remove('enter'); void card.offsetWidth; card.classList.add('enter');
+    }
+    if (g.ph === 'rv') {
+      const mine = (g.rv?.res || []).find(r => r[0] === S.myPeer);
+      if (iPlay(g)) beep(mine ? (mine[1] ? 'ok' : 'ng') : 'ng');
+    }
+    if (g.ph === 'ans' && g.bz !== S.myPeer) beep('buzz');
+    if (g.ph === 'q' && g.st.r === 'buzz' && (g.lk || []).length) beep('ng');
+  }
+  $('#qnum').innerHTML = `Q${g.qi + 1}<small> / ${g.qn}</small>`;
+  $('#qinfo').textContent = `${g.st.genre}・${MODES[g.st.m].label}・${RULES[g.st.r].label}`;
+  renderText(g);
+  renderZone(g);
+  renderBoard(g);
+  renderHostBar(g);
+}
+function renderText(g) {
+  const p = $('#qtext'); if (!p || !g.q) return;
+  const chars = [...g.q.t];
+  if (g.st.r !== 'buzz' || g.ph === 'rv') { if (p.dataset.full !== C.qKey) { p.textContent = g.q.t; p.dataset.full = C.qKey; } return; }
+  p.dataset.full = '';
+  const n = Math.min(chars.length, Math.floor(C.shown));
+  const txt = chars.slice(0, n).join('');
+  if (p.dataset.n !== String(n) || p.dataset.k !== C.qKey) {
+    p.dataset.n = n; p.dataset.k = C.qKey;
+    p.textContent = txt;
+    if (n < chars.length && g.ph === 'q') p.insertAdjacentHTML('beforeend', '<span class="caret"></span>');
+  }
+}
+
+function zoneState(g) {
+  const me = S.myPeer;
+  if (g.ph === 'rv') return 'rv';
+  if (!iPlay(g)) return 'watch';
+  if (g.ph === 'q') {
+    if (g.st.r === 'all') return C.myA === qk(g) ? 'waiting' : 'answer';
+    if ((g.lk || []).includes(me)) return 'locked';
+    return C.myB === g.s ? 'buzzed' : 'buzz';
+  }
+  if (g.ph === 'ans') return g.bz === me ? (C.myA === qk(g) ? 'judging' : 'answer') : 'other';
+  return 'none';
+}
+function renderZone(g, force) {
+  const z = $('#zone'); if (!z) return;
+  const state = zoneState(g);
+  const key = g.s + '|' + state + '|' + g.bz;
+  if (!force && key === C.zoneKey) return;
+  C.zoneKey = key;
+  if (state === 'answer') return renderAnswer(z, g);
+  if (state === 'buzz') {
+    z.innerHTML = `<button class="buzzer" id="buzzBtn" type="button">押す！<small>Space</small></button>`;
+    $('#buzzBtn').onclick = buzz; return;
+  }
+  if (state === 'buzzed') { z.innerHTML = `<div class="notice hot">ボタンを押しました！ 判定中…</div>`; return; }
+  if (state === 'locked') { z.innerHTML = `<div class="notice">お手つき。この問題はもう解答できません。</div>`; return; }
+  if (state === 'waiting') { z.innerHTML = `<div class="notice">回答しました。ほかの人を待っています…</div>`; return; }
+  if (state === 'judging') { z.innerHTML = `<div class="notice">判定中…</div>`; return; }
+  if (state === 'other') { z.innerHTML = `<div class="notice hot">${esc(nameOf(g.bz))} さんが解答中…</div>`; return; }
+  if (state === 'watch') {
+    const q = H.qs[H.qi];
+    z.innerHTML = `<div class="notice">司会モード　正解: <b style="color:var(--amber)">${esc(q?.answer)}</b>${g.ph === 'ans' ? `<br>${esc(nameOf(g.bz))} さんが解答中` : ''}</div>`;
+    return;
+  }
+  if (state === 'rv') return renderReveal(z, g);
+  z.innerHTML = '';
+}
+function renderAnswer(z, g) {
+  const m = g.st.m;
+  if (m === 'choice') {
+    z.innerHTML = `<div class="choices">${g.q.ch.map((c, i) => `<button class="ch" type="button" data-i="${i}"><span class="k">${i + 1}</span><span>${esc(c)}</span></button>`).join('')}</div><div class="keys"><kbd>1</kbd>〜<kbd>4</kbd> キーでも選べます</div>`;
+    z.querySelector('.choices').onclick = e => { const b = e.target.closest('.ch'); if (b) submit(+b.dataset.i); };
+    return;
+  }
+  if (m === 'input') {
+    z.innerHTML = `<form class="ansrow" id="ansForm" autocomplete="off"><input type="text" id="ansIn" maxlength="40" placeholder="答えを入力して Enter"><button class="btn primary" type="submit">回答</button></form><div class="keys">ひらがな・カタカナ・表記ゆれはある程度まで正解になります</div>`;
+    const f = $('#ansForm'), inp = $('#ansIn');
+    f.onsubmit = e => { e.preventDefault(); const v = clean(inp.value, 40); if (v) submit(v); };
+    inp.focus();
+    return;
+  }
+  // assist
+  const draw = () => {
+    const len = g.q.as.length, cur = C.pick.length;
+    z.innerHTML = `<div class="slots">${g.q.as.map((_, i) => `<div class="slot ${i === cur ? 'cur' : ''}">${esc(C.pick[i] || '')}</div>`).join('')}</div>
+      ${cur < len ? `<div class="picks">${g.q.as[cur].map((c, i) => `<button class="pick" type="button" data-c="${esc(c)}"><span class="k">${i + 1}</span>${esc(c)}</button>`).join('')}</div>` : ''}
+      <div class="keys"><kbd>1</kbd>〜<kbd>4</kbd> で文字を選択・<kbd>Backspace</kbd> で1文字戻す${cur ? ' <button class="btn small" type="button" id="undo">1文字戻す</button>' : ''}</div>`;
+    const pk = z.querySelector('.picks');
+    if (pk) pk.onclick = e => { const b = e.target.closest('.pick'); if (b) assistPick(b.dataset.c); };
+    const u = $('#undo'); if (u) u.onclick = assistUndo;
+  };
+  z._draw = draw; draw();
+}
+function assistPick(c) {
+  const g = curG(); const z = $('#zone');
+  if (!g || !g.q?.as || zoneState(g) !== 'answer') return;
+  C.pick.push(c); beep('tick');
+  if (C.pick.length >= g.q.as.length) submit(C.pick.join(''));
+  else z._draw?.();
+}
+function assistUndo() { const z = $('#zone'); if (C.pick.length) { C.pick.pop(); z._draw?.(); } }
+
+function renderReveal(z, g) {
+  const rv = g.rv || {};
+  const mine = (rv.res || []).find(r => r[0] === S.myPeer);
+  const play = iPlay(g);
+  const stamp = !play ? '' : mine ? (mine[1] ? '<div class="stamp ok">◯</div>' : '<div class="stamp ng">✕</div>') : '<div class="stamp na">無回答</div>';
+  const choiceHtml = g.q.ch ? `<div class="choices">${g.q.ch.map((c, i) => `<button class="ch ${i === rv.ci ? 'right' : 'dim'}" type="button" disabled><span class="k">${i + 1}</span><span>${esc(c)}</span></button>`).join('')}</div>` : '';
+  z.innerHTML = `<div class="reveal">${stamp || '<div></div>'}<div><div class="lbl">正解</div><div class="ans">${esc(rv.ans)}</div>${rv.ex ? `<p>${esc(rv.ex)}</p>` : ''}</div></div>${choiceHtml}`;
+}
+function renderHostBar(g) {
+  const hb = $('#hostbar'); if (!hb) return;
+  if (S.role !== 'host') { hb.hidden = true; return; }
+  hb.hidden = false;
+  const key = g.s + g.ph;
+  if (hb.dataset.k === key) return;
+  hb.dataset.k = key;
+  hb.innerHTML = `<span class="muted">ホスト操作</span>
+    ${g.ph === 'rv' ? `<button class="btn small primary" id="hNext" type="button">${g.qi + 1 < g.qn ? '次の問題へ' : '結果発表へ'}</button>` : `<button class="btn small" id="hSkip" type="button">正解を表示</button>`}
+    <button class="btn small" id="hStop" type="button">中断して設定に戻る</button>`;
+  const n = $('#hNext'); if (n) n.onclick = hostNext;
+  const s = $('#hSkip'); if (s) s.onclick = () => { if (H.phase === 'ans') { H.phase = 'q'; } hostReveal(); };
+  $('#hStop').onclick = hostToLobby;
+}
+
+function renderEnd(g) {
+  ensure('end-' + g.gid, `<section class="center">
+    <div class="big">結果発表</div>
+    <p class="muted" style="margin:0">「${esc(g.st.genre)}」全${esc(g.qn)}問</p>
+    <ol class="podium" id="podium"></ol>
+    <div class="row" style="justify-content:center;flex-wrap:wrap">
+      ${S.role === 'host' ? '<button class="btn primary" id="again" type="button">もう一度あそぶ</button>' : '<span class="muted">ホストが次のゲームを準備するのを待っています</span>'}
+      <button class="btn" id="leaveE" type="button">部屋を出る</button>
+    </div></section>`, () => {
+    beep('ok');
+    const a = $('#again'); if (a) a.onclick = hostToLobby;
+    $('#leaveE').onclick = leaveRoom;
+  });
+  $('#podium').innerHTML = scoreRows(g).map((r, i) => `<li><span class="rk">${i + 1}</span><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(r.name)}</b>${r.me ? ' <span class="tag you">あなた</span>' : ''}</span><span class="pt">${r.pts}</span></li>`).join('') || '<li><span></span><span>参加者がいません</span><span></span></li>';
+}
+
+// ---------- frame loop: timer bar and read-out ----------
+function frame(t) {
+  const dt = C.lastT ? Math.min(100, t - C.lastT) : 0; C.lastT = t;
+  if (S.room && main.dataset.screen === 'game') {
+    const g = curG();
+    if (g && g.q) {
+      if (g.st.r === 'buzz' && g.ph === 'q') C.shown += dt / 1000 * CPS;
+      renderText(g);
+      const rem = Math.max(0, (g.dur || 0) - (Date.now() - C.recvAt));
+      const bar = $('#tbar');
+      if (bar) { bar.style.transform = `scaleX(${g.dur ? rem / g.dur : 0})`; $('#timer').classList.toggle('low', rem < 4000 && g.ph !== 'rv'); }
+      const ts = $('#tsec'); if (ts) ts.textContent = g.ph === 'rv' ? '' : (rem / 1000).toFixed(1) + 's';
+    }
+  }
+  // a player waiting in the lobby needs the "host not found" line to appear without any room traffic
+  if (S.role === 'player' && main.dataset.screen === 'lobby-player' && !curG() && Math.floor(t / 1000) !== frame.sec) { frame.sec = Math.floor(t / 1000); render(); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- keyboard ----------
+document.addEventListener('keydown', e => {
+  if (!S.room || main.dataset.screen !== 'game') return;
+  const g = curG(); if (!g) return;
+  const typing = e.target.matches?.('input, textarea');
+  if (typing || e.isComposing) return;
+  const st = zoneState(g);
+  if (e.code === 'Space' && st === 'buzz') { e.preventDefault(); buzz(); return; }
+  if (st !== 'answer') return;
+  const n = Number(e.key);
+  if (n >= 1 && n <= 4) {
+    e.preventDefault();
+    if (g.st.m === 'choice') submit(n - 1);
+    else if (g.st.m === 'assist') { const opts = g.q.as?.[C.pick.length]; if (opts) assistPick(opts[n - 1]); }
+  } else if (e.key === 'Backspace' && g.st.m === 'assist') { e.preventDefault(); assistUndo(); }
+});
+
+render();
+netPill();
+})();
+</script>
+</body>
+</html>
