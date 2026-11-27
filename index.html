@@ -569,15 +569,36 @@ async function geminiWrite(key, prompt, signal, temp = 0.7) {
   throw last;
 }
 const aiWrite = (prompt, signal, temp) => H.ai.src === 'gemini' ? geminiWrite(H.ai.key, prompt, signal, temp) : freeWrite(prompt, signal);
+const sleep = (ms, signal) => new Promise((res, rej) => {
+  const t = setTimeout(res, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); rej(new DOMException('aborted', 'AbortError')); }, { once: true });
+});
+// The keyless server allows about one reply every 45 s per visitor, so wait our turn and retry
 async function freeWrite(prompt, signal) {
-  const body = JSON.stringify({ model: 'openai', messages: [{ role: 'user', content: prompt }] });
-  const tries = [
-    async () => { const r = await fetch('https://text.pollinations.ai/openai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal }); if (!r.ok) throw { code: r.status === 429 ? 'quota' : 'net' }; const j = await r.json(); return j.choices?.[0]?.message?.content; },
-    async () => { const r = await fetch('https://text.pollinations.ai/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal }); if (!r.ok) throw { code: r.status === 429 ? 'quota' : 'net' }; return r.text(); }
-  ];
+  const urls = ['https://text.pollinations.ai/openai', 'https://text.pollinations.ai/'];
   let last = { code: 'net' };
-  for (const t of tries) {
-    try { const text = await t(); if (text) return parseJsonLoose(text); } catch (e) { if (signal.aborted) throw e; last = e?.code ? e : { code: 'net' }; }
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const url = urls[attempt % 2 && last.code === 'net' ? 1 : 0];
+    const body = JSON.stringify({ model: 'openai', seed: Math.floor(Math.random() * 1e9), messages: [{ role: 'user', content: prompt }] });
+    let r;
+    try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal }); }
+    catch (e) { if (signal.aborted) throw e; last = { code: 'net' }; continue; }
+    if (r.status === 402 || r.status === 429) {
+      last = { code: 'quota' };
+      if (attempt === 3) break;
+      const t = await r.text().catch(() => '');
+      const m = t.match(/after\s+(\d+)\s*s|wait\s+(\d+)\s*sec/i);
+      const sec = Math.min(60, Number(m?.[1] || m?.[2] || 45) + 2);
+      const prev = H.msg;
+      H.msg = `無料サーバーの順番待ちです（約${sec}秒）…`; hostPublish();
+      await sleep(sec * 1000, signal);
+      H.msg = prev; hostPublish();
+      continue;
+    }
+    if (!r.ok) { last = { code: 'net' }; continue; }
+    const text = url === urls[0] ? (await r.json().catch(() => ({}))).choices?.[0]?.message?.content : await r.text();
+    if (text) return parseJsonLoose(text);
+    last = { code: 'invalid_json' };
   }
   throw last;
 }
